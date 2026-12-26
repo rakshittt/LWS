@@ -3,7 +3,7 @@ import os
 
 import uvicorn
 
-from .saas import saas_database_url, saas_mode
+from .saas import pilot_mode, saas_database_url, saas_mode
 
 
 def main():
@@ -11,6 +11,11 @@ def main():
     parser.add_argument("--host", default="", help="bind address (default 127.0.0.1, or 0.0.0.0 in SaaS mode)")
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
+    if pilot_mode():
+        if not saas_database_url() or not os.getenv("LWS_DASHBOARD_DATABASE_URL") or len(os.getenv("LWS_SESSION_SECRET", "")) < 32:
+            raise SystemExit("Configure the pilot auth and report connections and a separate session secret.")
+        uvicorn.run("lws.console.dashboard:app", host=args.host or "127.0.0.1", port=args.port, access_log=False)
+        return
     if saas_mode():
         if not saas_database_url():
             raise SystemExit("Set DATABASE_URL (or LWS_SAAS_DATABASE_URL) for SaaS mode.")

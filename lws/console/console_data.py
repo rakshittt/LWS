@@ -220,6 +220,13 @@ def page_anchor(value):
     return started.date(), started, attempt
 
 
+def can_select(cursor, relation):
+    allowed = cursor.execute(
+        "SELECT has_table_privilege(to_regclass(%s), 'SELECT') AS allowed", (relation,),
+    ).fetchone()
+    return bool(allowed and allowed["allowed"])
+
+
 def _normalize_request_row(row):
     usage = row["usage"]
     row["usage"] = (
@@ -228,6 +235,8 @@ def _normalize_request_row(row):
     )
     if row["cost_pico_usd"] is not None:
         row["cost_pico_usd"] = str(row["cost_pico_usd"])
+    if row.get("original_pico_usd") is not None:
+        row["original_pico_usd"] = str(row["original_pico_usd"])
     if row["cost_evidence"] is not None:
         for charge in row["cost_evidence"]["charges"]:
             for key in ("tokens", "rate_pico_usd_per_token", "cost_pico_usd"):
@@ -235,16 +244,21 @@ def _normalize_request_row(row):
     return row
 
 
-def costly_request_rows(cursor, project, start, end, provider, limit=8):
-    where, parameters = ledger_filter(project, start, end, provider, {})
-    where += sql.SQL(" AND cost_pico_usd IS NOT NULL")
-    rows = cursor.execute(sql.SQL("""
+REQUEST_SELECT = """
         SELECT started_at, finished_at, recorded_at, attempt_id, request_id, provider_request_id,
-               project_id, provider, provider_account, coalesce(served_model, requested_model) AS model, service_tier,
+               project_id, provider, provider_account, requested_model, served_model,
+               coalesce(served_model, requested_model) AS model, service_tier,
                customer, feature, team, env, run_id, status, http_status, cost_status,
                cost_pico_usd * %s AS amount_usd, cost_pico_usd, cost_evidence,
                stream, ttfb_us, usage, endpoint, price_version, price_sha256,
-               ledger_revision::text, original_pico_usd::text
+               ledger_revision::text, original_pico_usd::text, start_day_utc
+"""
+
+
+def costly_request_rows(cursor, project, start, end, provider, limit=8):
+    where, parameters = ledger_filter(project, start, end, provider, {})
+    where += sql.SQL(" AND cost_pico_usd IS NOT NULL")
+    rows = cursor.execute(sql.SQL(REQUEST_SELECT + """
         FROM accounting_requests WHERE {where}
         ORDER BY cost_pico_usd DESC NULLS LAST, start_day_utc DESC, started_at DESC
         LIMIT %s
@@ -272,16 +286,11 @@ def request_rows(cursor, project, start, end, provider, tags, query, after=None,
     if after:
         where += sql.SQL(" AND (start_day_utc, started_at, attempt_id) < (%s, %s, %s)")
         parameters += after
-    rows = cursor.execute(sql.SQL("""
-        SELECT started_at, finished_at, recorded_at, attempt_id, request_id, provider_request_id,
-               project_id, provider, provider_account, coalesce(served_model, requested_model) AS model, service_tier,
-               customer, feature, team, env, run_id, status, http_status, cost_status,
-               cost_pico_usd * %s AS amount_usd, cost_pico_usd, cost_evidence,
-               stream, ttfb_us, usage, endpoint, price_version, price_sha256,
-               ledger_revision::text, original_pico_usd::text
+    rows = cursor.execute(sql.SQL(REQUEST_SELECT + """
         FROM accounting_requests WHERE {where}
         ORDER BY start_day_utc DESC, started_at DESC, attempt_id DESC LIMIT %s
     """).format(where=where), (PICO_USD, *parameters, limit + 1)).fetchall()
+    attach_reservations(cursor, rows)
     next_page = None
     if len(rows) > limit:
         rows = rows[:limit]
@@ -312,6 +321,44 @@ def budget_rows(cursor, project, start, end, provider):
     return by_state, activity
 
 
+def attach_reservations(cursor, rows):
+    if not rows or not can_select(cursor, "reservations"):
+        return rows
+    keys = [(row["start_day_utc"], row["attempt_id"]) for row in rows if row.get("attempt_id")]
+    if not keys:
+        return rows
+    found = cursor.execute("""
+        SELECT start_day_utc, attempt_id, state,
+               reserved_nano_usd * %s AS reserved_usd, actual_nano_usd * %s AS actual_usd
+        FROM reservations
+        WHERE (start_day_utc, attempt_id) IN (SELECT * FROM unnest(%s::date[], %s::text[]))
+    """, (NANO_USD, NANO_USD, [key[0] for key in keys], [key[1] for key in keys])).fetchall()
+    by_key = {(row["start_day_utc"], row["attempt_id"]): row for row in found}
+    for row in rows:
+        reservation = by_key.get((row.get("start_day_utc"), row.get("attempt_id")))
+        if reservation:
+            row["reservation"] = {
+                "state": reservation["state"],
+                "reserved_usd": reservation["reserved_usd"],
+                "actual_usd": reservation["actual_usd"],
+            }
+    return rows
+
+
+def _avg_usd(amount, priced):
+    if not priced or amount is None:
+        return None
+    with localcontext() as ctx:
+        ctx.prec = 128
+        return amount / priced
+
+
+def _with_unit_cost(rows):
+    for row in rows:
+        row["avg_usd_per_priced_call"] = _avg_usd(row.get("amount_usd"), row.get("priced") or 0)
+    return rows
+
+
 def _dimension_groups(cursor, where, parameters, dimension, limit=100):
     return cursor.execute(sql.SQL("""
         SELECT {dimension} AS label, sum(cost_pico_usd) * %s AS amount_usd,
@@ -331,6 +378,10 @@ def finance_snapshot(cursor, project, start, end, provider):
         SELECT count(*) AS requests,
                count(cost_pico_usd) AS priced,
                count(*) FILTER (WHERE cost_pico_usd IS DISTINCT FROM original_pico_usd) AS corrected,
+               count(*) FILTER (WHERE cost_status = 'missing_usage') AS missing_usage,
+               count(*) FILTER (WHERE cost_status = 'invalid_usage') AS invalid_usage,
+               count(*) FILTER (WHERE cost_status = 'unsupported_usage') AS unsupported_usage,
+               count(*) FILTER (WHERE cost_status = 'unpriced') AS unpriced,
                coalesce(sum(cost_pico_usd), 0) * %s AS priced_usd,
                coalesce(sum(cost_pico_usd) FILTER (WHERE feature = 'unattributed'), 0) * %s AS unattributed_feature_usd,
                coalesce(sum(cost_pico_usd) FILTER (WHERE customer = 'unattributed'), 0) * %s AS unattributed_customer_usd
@@ -380,6 +431,29 @@ def finance_snapshot(cursor, project, start, end, provider):
         ORDER BY amount_usd DESC NULLS LAST, feature, provider, model
         LIMIT 200
     """).format(where=where), (PICO_USD, *parameters)).fetchall()
+    api_paths = _with_unit_cost(cursor.execute(sql.SQL("""
+        SELECT endpoint, coalesce(served_model, requested_model) AS model, {modality} AS modality,
+               count(*) AS requests, count(cost_pico_usd) AS priced,
+               sum(cost_pico_usd) * %s AS amount_usd
+        FROM accounting_requests WHERE {where}
+        GROUP BY 1, 2, 3
+        ORDER BY amount_usd DESC NULLS LAST, endpoint, model
+        LIMIT 20
+    """).format(modality=USE_CASE_SQL, where=where), (PICO_USD, *parameters)).fetchall())
+    model_use_cases = _with_unit_cost(cursor.execute(sql.SQL("""
+        SELECT modality, model, requests, priced, amount_usd FROM (
+            SELECT {modality} AS modality, coalesce(served_model, requested_model) AS model,
+                   count(*) AS requests, count(cost_pico_usd) AS priced,
+                   sum(cost_pico_usd) * %s AS amount_usd,
+                   row_number() OVER (
+                       PARTITION BY {modality}
+                       ORDER BY sum(cost_pico_usd) DESC NULLS LAST, coalesce(served_model, requested_model)
+                   ) AS rank
+            FROM accounting_requests WHERE {where}
+            GROUP BY 1, 2
+        ) ranked WHERE rank <= 12
+        ORDER BY amount_usd DESC NULLS LAST, modality, model
+    """).format(modality=USE_CASE_SQL, where=where), (PICO_USD, *parameters)).fetchall())
     finance = {
         "health": health,
         "feature_mix": feature_mix,
@@ -390,9 +464,142 @@ def finance_snapshot(cursor, project, start, end, provider):
         "top_runs": top_runs,
         "top_endpoints": top_endpoints,
         "feature_models": feature_models,
+        "api_paths": api_paths,
+        "model_use_cases": model_use_cases,
     }
     finance["insights"] = build_insights(finance)
     return finance
+
+
+def _sum_usd(rows, key):
+    total = None
+    with localcontext() as ctx:
+        ctx.prec = 128
+        for row in rows:
+            value = row.get(key)
+            if value is None:
+                continue
+            total = value if total is None else total + value
+    return total
+
+
+def coverage_summary(reports):
+    counts = {"matched": 0, "mismatch": 0, "unverified": 0, "unavailable": 0}
+    for row in reports:
+        status = row.get("coverage_status") or "unverified"
+        if status in counts:
+            counts[status] += 1
+        elif row.get("ledger_revision"):
+            counts["unverified"] += 1
+    return counts
+
+
+def import_health(reports):
+    failed = [row for row in reports if row.get("latest_status") == "failed"]
+    missing = [row for row in reports if row.get("primary_missing")]
+    successes = [row.get("fetched_at") for row in reports if row.get("fetched_at")]
+    return {
+        "last_success": max(successes) if successes else None,
+        "failed_latest": len(failed),
+        "primary_missing_days": len(missing),
+        "failed_rows": failed[:8],
+        "primary_missing_rows": missing[:8],
+    }
+
+
+def issue_queue(cursor, workspace, project):
+    if not can_select(cursor, "spend_issues"):
+        return None
+    counts = cursor.execute("""
+        SELECT count(*) FILTER (WHERE status = 'open') AS open,
+               count(*) FILTER (WHERE status = 'resolved') AS resolved
+        FROM spend_issues WHERE workspace_id = %s AND project_id = %s
+    """, (workspace, project)).fetchone()
+    latest = cursor.execute("""
+        SELECT id::text AS id, title, status, owner_subject, updated_at
+        FROM spend_issues
+        WHERE workspace_id = %s AND project_id = %s AND status = 'open'
+        ORDER BY updated_at DESC, id DESC LIMIT 8
+    """, (workspace, project)).fetchall()
+    return {"open": counts["open"], "resolved": counts["resolved"], "latest": latest}
+
+
+def correction_queue(cursor, workspace, project):
+    if not can_select(cursor, "corrections"):
+        return None
+    counts = {row["status"]: row["n"] for row in cursor.execute("""
+        SELECT status, count(*) AS n FROM corrections
+        WHERE workspace_id = %s AND project_id = %s GROUP BY status
+    """, (workspace, project)).fetchall()}
+    latest = cursor.execute("""
+        SELECT id::text AS id, issue_id::text AS issue_id, status, model, created_at
+        FROM corrections
+        WHERE workspace_id = %s AND project_id = %s
+        ORDER BY created_at DESC LIMIT 8
+    """, (workspace, project)).fetchall()
+    pending = sum(counts.get(status, 0) for status in ("queued", "ready", "pending"))
+    return {"counts": counts, "pending": pending, "latest": latest}
+
+
+def price_books(cursor, project, start, end, provider):
+    if not can_select(cursor, "price_versions"):
+        return {"available": False, "versions": []}
+    versions = cursor.execute("""
+        SELECT version, sha256, effective_from, currency
+        FROM price_versions ORDER BY effective_from DESC, version LIMIT 100
+    """).fetchall()
+    usage = {}
+    if can_select(cursor, "requests"):
+        usage = {
+            (row["price_version"], row["price_sha256"]): row["calls"]
+            for row in cursor.execute("""
+                SELECT price_version, price_sha256, count(*) AS calls
+                FROM accounting_requests
+                WHERE project_id = %s AND start_day_utc BETWEEN %s AND %s
+                  AND (%s = 'all' OR provider = %s)
+                GROUP BY 1, 2
+            """, (project, start, end, provider, provider)).fetchall()
+        }
+    for row in versions:
+        row["calls"] = usage.get((row["version"], row["sha256"]), 0)
+    return {"available": True, "versions": versions}
+
+
+def finance_close(cursor, scope, start, end, provider, reports):
+    billed = _sum_usd(reports, "amount_usd")
+    ledger = _sum_usd(reports, "ledger_usd")
+    difference = None
+    if billed is not None and ledger is not None:
+        with localcontext() as ctx:
+            ctx.prec = 128
+            difference = billed - ledger
+    review_days = [
+        row for row in reports
+        if row.get("comparison_status") in {"over_threshold", "zero_baseline_mismatch", "ledger_missing", "ledger_unpriced"}
+        or row.get("source_difference_usd") is not None or row.get("primary_missing")
+        or row.get("coverage_status") == "mismatch" or (row.get("unresolved_attempts") or 0) > 0
+    ]
+    feeds = []
+    if can_select(cursor, "reporting_feed_health"):
+        from .feeds import health as feed_health
+        feeds = feed_health(cursor, scope["project_id"])
+    delayed_feeds = [
+        row for row in feeds
+        if (row.get("delayed") or 0) > 0 or (row.get("unpriced") or 0) > 0 or (row.get("rejected") or 0) > 0
+    ]
+    return {
+        "provider_usd": billed,
+        "ledger_usd": ledger,
+        "difference_usd": difference,
+        "review_days": len(review_days),
+        "flagged_days": review_days[:8],
+        "coverage": coverage_summary(reports),
+        "imports": import_health(reports),
+        "issues": issue_queue(cursor, scope["workspace_id"], scope["project_id"]),
+        "corrections": correction_queue(cursor, scope["workspace_id"], scope["project_id"]),
+        "feeds": feeds,
+        "feed_alerts": delayed_feeds[:8],
+    }
 
 
 def console_data(cursor, *, scope, start, end, provider, view, dimension, query, tags, after, attempt):
@@ -410,7 +617,7 @@ def console_data(cursor, *, scope, start, end, provider, view, dimension, query,
                 ORDER BY provider LIMIT 128
             """, (project, start, end))
         ]
-    if view in {"overview", "reconciliation"}:
+    if view in {"overview", "reconciliation", "finance"}:
         data["reports"] = report_rows(cursor, project, start, end, provider)
     if view in {"overview", "spend"} and permissions["ledger"]:
         data["ledger"], data["groups"] = usage_data(cursor, project, start, end, provider, dimension)
@@ -418,10 +625,12 @@ def console_data(cursor, *, scope, start, end, provider, view, dimension, query,
         data["costly_requests"] = costly_request_rows(cursor, project, start, end, provider)
         # Compact insight strip for Overview.
         data["insights"] = finance_snapshot(cursor, project, start, end, provider).get("insights", [])[:3]
-    if view == "finance" and permissions["ledger"]:
-        data["finance"] = finance_snapshot(cursor, project, start, end, provider)
-    if view == "finance" and not data.get("finance", {}).get("health", {}).get("requests"):
-        data["reports"] = report_rows(cursor, project, start, end, provider)
+    if view == "finance":
+        data["close"] = finance_close(cursor, scope, start, end, provider, data.get("reports") or [])
+        data["prices"] = price_books(cursor, project, start, end, provider)
+        if permissions["ledger"]:
+            data["finance"] = finance_snapshot(cursor, project, start, end, provider)
+            data["costly_requests"] = costly_request_rows(cursor, project, start, end, provider)
     if view == "requests" and permissions["ledger"]:
         data["requests"], data["next_page"], data["request_totals"] = request_rows(
             cursor, project, start, end, provider, tags, query, after, attempt,

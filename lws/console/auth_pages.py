@@ -8,7 +8,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import rate_limit
@@ -32,6 +32,7 @@ from .saas import (
     mint_gateway_key,
     revoke_gateway_key,
     saas_mode,
+    pilot_mode,
     save_provider_credential,
     upsert_billing_scope,
 )
@@ -48,7 +49,14 @@ from .session_auth import (
 )
 
 SITE = Path(__file__).with_name("site")
-router = APIRouter()
+
+
+def guard_account_routes(request: Request):
+    if pilot_mode() and request.scope["path"].startswith(("/onboarding/", "/settings/")):
+        raise HTTPException(404, "This pilot uses operator-managed connections")
+
+
+router = APIRouter(dependencies=[Depends(guard_account_routes)])
 
 AUTH_HEADERS = {
     "Cache-Control": "no-store",
@@ -138,12 +146,13 @@ def signup_page(request: Request, error: str = ""):
     <section class="auth-card auth-account">
       <p class="eyebrow">LWS Cloud · Step 1 of 2</p>
       <h1>Create your account</h1>
-      <p class="lede">Next you’ll connect a provider key and get an LWS API key in one submit.</p>
+      <p class="lede">{"Use the invitation sent by your workspace administrator." if pilot_mode() else "Next you’ll connect a provider key and get an LWS API key in one submit."}</p>
       {_error_banner(error)}
       <form method="post" action="/signup" class="auth-form">
         {_csrf_field(token)}
         <label>Email <input type="email" name="email" required maxlength="254" autocomplete="email"></label>
         <label>Password <input type="password" name="password" required minlength="10" maxlength="200" autocomplete="new-password"></label>
+        {'<label>Invitation code<input type="password" name="invite" required maxlength="128" autocomplete="off"></label>' if pilot_mode() else ''}
         <button class="button button-white" type="submit">Sign up</button>
       </form>
       <p class="auth-foot">Already have an account? <a href="/login">Sign in</a></p>
@@ -155,6 +164,7 @@ def signup_page(request: Request, error: str = ""):
 @router.post("/signup")
 def signup_submit(
     request: Request,
+    invite: str = Form("", max_length=128),
     email: str = Form(...),
     password: str = Form(...),
     csrf_token: str = Form(""),
@@ -164,7 +174,7 @@ def signup_submit(
     rate_limit.enforce(request, limit=10, window=60.0)
     try:
         require_csrf(request, csrf_token)
-        account = create_account(email, password)
+        account = create_account(email, password, invite)
     except Exception as exc:
         return RedirectResponse(f"/signup?error={quote(_detail(exc))}", status_code=303)
     response = RedirectResponse("/onboarding", status_code=303)
@@ -183,7 +193,7 @@ def login_page(request: Request, error: str = ""):
     <section class="auth-card auth-account">
       <p class="eyebrow">LWS Cloud</p>
       <h1>Sign in</h1>
-      <p class="lede">Open Finance and connect apps with your LWS API key.</p>
+      <p class="lede">{"Review billing, usage and spend issues in your workspace." if pilot_mode() else "Open Finance and connect apps with your LWS API key."}</p>
       {_error_banner(error)}
       <form method="post" action="/login" class="auth-form">
         {_csrf_field(token)}
@@ -338,11 +348,34 @@ def verify_resend(request: Request, csrf_token: str = Form("")):
     return RedirectResponse("/onboarding?error=", status_code=303)
 
 
+def pilot_setup(account):
+    project = escape(account["project_id"])
+    body = f"""
+    <section class="auth-card auth-wide">
+      <p class="eyebrow">Private pilot · {project}</p>
+      <h1>Connect your costs</h1>
+      <p class="lede">Keep calling your provider directly. Your inference keys stay in your app.</p>
+      <h2>1. Start with the bill</h2>
+      <p>Review your scheduled imports or upload a daily cost CSV for the project your administrator assigned.
+      A bill alone cannot show which customers made calls.</p>
+      <h2>2. Add usage when ready</h2>
+      <p>Use your operator’s reporting URL and feed token in a server-side SDK or records export.
+      Send usage counts and opaque tags only. Check the preview before activating the feed.</p>
+      <div class="actions">
+        <a class="button button-white" href="/console?view=sources">Provider imports</a>
+        <a class="button button-quiet" href="/console?view=finance">Open Finance</a>
+      </div>
+    </section>"""
+    return _shell("Connect your costs · LWS", body, account=account)
+
+
 @router.get("/onboarding")
 def onboarding(request: Request, error: str = ""):
     if not saas_mode():
         return RedirectResponse("/", status_code=307)
     account = require_account(request)
+    if pilot_mode():
+        return pilot_setup(account)
     project_id = account["project_id"]
     creds = list_provider_credentials(project_id)
     keys = list_gateway_keys(project_id)
@@ -511,6 +544,8 @@ def settings_page(request: Request, error: str = "", notice: str = ""):
     if not saas_mode():
         return RedirectResponse("/", status_code=307)
     account = require_account(request)
+    if pilot_mode():
+        return pilot_setup(account)
     project_id = account["project_id"]
     token = account.get("csrf") or csrf_token(request)
     creds = list_provider_credentials(project_id)

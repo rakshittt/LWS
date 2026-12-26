@@ -1,0 +1,27 @@
+{
+  "lws-collector": {
+    "startCommand": "/app/bin/lws-collector",
+    "healthcheckPath": "/readyz",
+    "healthcheckTimeout": 60,
+    "restartPolicyType": "ALWAYS"
+  },
+  "lws-writer": {
+    "startCommand": "python -m lws.ledger --direct",
+    "restartPolicyType": "ALWAYS"
+  },
+  "lws-openai": {
+    "startCommand": "python -m lws.billing openai --require-mapping",
+    "cronSchedule": "15 3 * * *",
+    "restartPolicyType": "NEVER"
+  },
+  "lws-anthropic": {
+    "startCommand": "python -m lws.billing anthropic --require-mapping",
+    "cronSchedule": "45 3 * * *",
+    "restartPolicyType": "NEVER"
+  },
+  "lws-preview": {
+    "startCommand": "python -m lws.billing.corrections",
+    "cronSchedule": "*/5 * * * *",
+    "restartPolicyType": "NEVER"
+  }
+}

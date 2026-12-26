@@ -112,6 +112,11 @@ select { appearance: none; padding-right: 25px; cursor: pointer; min-width: 108p
 
 .metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 13px; margin-bottom: 16px }
 .metrics.compact { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.metrics.close { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.queue-list { display: grid; gap: 8px; padding: 0 14px 14px; }
+.queue-list a { color: inherit; text-decoration: none; }
+.queue-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.queue-item:last-child { border-bottom: 0; }
 .ledger-health {
   display:flex; flex-wrap:wrap; gap:5px 15px; align-items:center; margin:-3px 0 13px;
   padding:7px 10px; color:var(--muted); font-size:11px;
@@ -366,7 +371,7 @@ dialog::backdrop { background: #0c0a0998 }
   main { padding: 21px 13px 32px }
   .page-head { display: block; margin-bottom: 16px }
   .page-actions { justify-content: flex-start; margin-top: 13px; }
-  .metrics, .metrics.compact { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; margin-bottom: 12px }
+  .metrics, .metrics.compact, .metrics.close { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; margin-bottom: 12px }
   .board, .split { grid-template-columns: minmax(0,1fr); gap: 12px; margin-bottom: 12px }
   .inspector { position: static; }
   .panel-head { padding-inline: 12px; }

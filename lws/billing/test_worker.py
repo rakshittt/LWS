@@ -733,10 +733,23 @@ class PostgresReplayTests(unittest.TestCase):
                         outputs=100_000, cached=1000, amount_usd=100, complete=True)
         def tips(**changes):
             return build_insights({"feature_models": [evidence | changes], "health": {"priced_usd": 100}})
-        self.assertIn("feature=q%26a&model=model-a", tips()[0]["href"])
-        self.assertFalse(tips(complete=False))
-        self.assertFalse(tips(feature="unattributed"))
-        self.assertFalse(tips(cached=10_000_000))
+        self.assertIn("inspect_cache", [card["id"] for card in tips()])
+        self.assertIn("feature=q%26a&model=model-a", next(card["href"] for card in tips() if card["id"] == "inspect_cache"))
+        self.assertNotIn("inspect_cache", [card["id"] for card in tips(complete=False)])
+        self.assertNotIn("inspect_cache", [card["id"] for card in tips(feature="unattributed")])
+        self.assertNotIn("inspect_cache", [card["id"] for card in tips(cached=10_000_000)])
+        product = build_insights({
+            "health": {"priced_usd": 100, "priced": 10, "unattributed_customer_usd": 20},
+            "api_paths": [{"endpoint": "/v1/chat/completions", "model": "gpt-4o", "modality": "text_generation",
+                           "requests": 8, "priced": 8, "amount_usd": 80, "avg_usd_per_priced_call": 10}],
+            "use_case_mix": [{"label": "text_generation", "amount_usd": 80}],
+            "model_use_cases": [{"modality": "text_generation", "model": "gpt-4o", "amount_usd": 80}],
+            "top_models": [{"label": "gpt-4o", "amount_usd": 80}],
+            "feature_models": [{"feature": "Support", "provider": "openai", "model": "gpt-4o",
+                                "calls": 8, "amount_usd": 80}],
+        })
+        self.assertEqual([card["id"] for card in product[:3]],
+                         ["tag_customers", "costliest_api_path", "use_case_text_generation"])
 
     def seed_correction(self):
         fixture = json.loads((ROOT / "testdata/replay/day.json").read_text())
@@ -1141,12 +1154,23 @@ class PostgresReplayTests(unittest.TestCase):
                         self.assertEqual(response.status, 200)
                         self.assertIn(f"frame-ancestors '{ancestors}'", response.getheader("Content-Security-Policy"))
                         self.assertIn(b"Console data", response.read())
-                    for path in ("/preview", "/api/console?demo=1", "/api/investigation/export?demo=1",
-                                 f"/api/billing/revisions?demo=1&provider=openai&scope_id={OPENAI.scope_id}&day={FIRST}"):
+                    for path in ("/preview", "/api/console", "/api/investigation/export?demo=1",
+                                 f"/api/billing/revisions?provider=openai&scope_id={OPENAI.scope_id}&day={FIRST}"):
                         connection.request("GET", path)
                         response = connection.getresponse()
                         self.assertEqual(response.status, 401, path)
                         response.read()
+                    connection.request("GET", "/preview?demo=1")
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertIn(b"Console data", response.read())
+                    connection.request("GET", "/api/console?demo=1&view=finance")
+                    response = connection.getresponse()
+                    demo = json.loads(response.read())
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(demo["status"], "ok")
+                    self.assertTrue(demo["demo"])
+                    self.assertEqual(demo["scope"]["project_id"], "demo")
                 finally:
                     connection.close()
 
@@ -1184,7 +1208,16 @@ class PostgresReplayTests(unittest.TestCase):
             finance = snapshot("finance")
             self.assertEqual(finance["reports"], home["reports"])
             self.assertNotIn("finance", finance)
+            self.assertIn("close", finance)
             self.db.execute("GRANT SELECT ON requests, reservations TO lws_console_fixture")
+            priced = snapshot("finance", provider="all")
+            self.assertEqual(priced["finance"]["api_paths"][0]["endpoint"], "/v1/responses")
+            self.assertEqual(priced["finance"]["model_use_cases"][0]["model"], "gpt-5.4-mini")
+            self.assertIn("unattributed_customer_usd", priced["finance"]["health"])
+            self.assertTrue(priced["prices"]["available"])
+            recorded = snapshot("requests", q="req_fixture")["requests"][0]
+            self.assertEqual(recorded["requested_model"], "gpt-5.4-mini")
+            self.assertEqual(recorded["reservation"]["state"], "settled")
             spend = snapshot("spend", dimension="model")
             self.assertEqual(spend["groups"][0]["label"], "gpt-5.4-mini")
             self.assertEqual(Decimal(spend["groups"][0]["amount_usd"]), Decimal("0.000006"))
@@ -1289,8 +1322,18 @@ models:
                 filtered = json.loads(get(view="investigate", team="Platform", customer="Orbit"))["comparison"]
                 self.assertEqual(filtered["drivers_pico_usd"]["usage"], str(40*10**12))
                 self.assertEqual(json.loads(get(view="investigate", team="Other"))["comparison"]["groups"], [])
-                finance = json.loads(get(view="finance", days=14))["finance"]
+                payload = json.loads(get(view="finance", days=14))
+                finance = payload["finance"]
                 self.assertNotIn("inspect_cache", [card["id"] for card in finance["insights"]])
+                self.assertTrue(finance["api_paths"])
+                self.assertTrue(finance["model_use_cases"])
+                self.assertIn("close", payload)
+                self.assertIn("matched", payload["close"]["coverage"])
+                prices = json.loads(get("/api/prices", days=14))
+                self.assertTrue(prices["available"])
+                self.assertTrue(any(row["calls"] for row in prices["versions"]))
+                corrections = json.loads(get("/api/corrections", workspace="local-workspace", project="local"))
+                self.assertTrue(corrections["available"])
                 total = comparison["total"]
                 acme, orbit, unattributed = comparison["groups"]
                 self.assertEqual([row["label"] for row in (acme, orbit, unattributed)], ["Acme", "Orbit", "unattributed"])
@@ -1328,7 +1371,8 @@ models:
             GRANT SELECT ON console_workspaces, console_projects, console_memberships, console_project_access,
                 console_billing_scopes, provider_daily_costs, reconciliation_runs, provider_daily_cost_revisions,
                 daily_ledger_comparison_revisions, billing_source_selections, billing_csv_heads, reporting_feed_health,
-                ledger_comparisons,ledger_revisions,ledger_coverage_checks,accounting_requests TO lws_console_fixture;
+                ledger_comparisons,ledger_revisions,ledger_coverage_checks,accounting_requests,
+                price_versions,corrections TO lws_console_fixture;
             INSERT INTO console_workspaces VALUES ('local-workspace', 'Fixture workspace');
             INSERT INTO console_projects VALUES ('local', 'local-workspace', 'Fixture project');
         """)

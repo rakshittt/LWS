@@ -7,7 +7,7 @@ async function financeRequest(path, body) {
   if (body && !financeOperations.has(key)) financeOperations.set(key, crypto.randomUUID());
   const result = await fetch("/api/" + path, body ? {
     method: "POST", cache: "no-store", body: JSON.stringify(body),
-    headers: {"Content-Type": "application/json", "X-LWS-Finance": "1", "Idempotency-Key": financeOperations.get(key)},
+    headers: {...csrfHeaders(), "Content-Type": "application/json", "X-LWS-Finance": "1", "Idempotency-Key": financeOperations.get(key)},
   } : {cache: "no-store"});
   if (result.status < 500) financeOperations.delete(key);
   const data = await result.json();
@@ -153,4 +153,25 @@ function bindCorrections() {
     });
   });
   financeTask(panel, () => refresh());
+}
+
+function bindCorrectionInbox() {
+  const panel = $("corrections");
+  if (!panel || !snapshot.available) return;
+  const scope = {workspace: snapshot.scope.workspace_id, project: snapshot.scope.project_id};
+  const show = async (id, offset = 0) => {
+    const data = await financeRequest("corrections/" + id + "?" + new URLSearchParams({...scope, offset}));
+    const area = panel.querySelector("[data-preview-report]");
+    area.innerHTML = previewReport(data);
+    area.querySelector("[data-next-changes]")?.addEventListener("click", () => financeTask(panel, () => show(id, data.next)));
+    area.querySelectorAll("[data-decision]").forEach((button) => button.addEventListener("click", () => financeTask(panel, async () => {
+      await financeRequest("corrections/" + id + "/actions", {...scope,
+        version: data.draft.version, digest: data.draft.preview_digest, action: button.dataset.decision,
+        reason: area.querySelector("[data-reason]")?.value || ""});
+      await show(id);
+    })));
+  };
+  panel.querySelectorAll("[data-correction]").forEach((button) => {
+    button.addEventListener("click", () => financeTask(panel, () => show(button.dataset.correction)));
+  });
 }

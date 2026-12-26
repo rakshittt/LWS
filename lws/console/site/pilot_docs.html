@@ -1,0 +1,39 @@
+<section class="container page-hero docs-hero">
+  <p class="eyebrow">Hosted pilot</p>
+  <h1>Connect your bill.<br><span>Keep your provider.</span></h1>
+  <p class="lede">Choose one OpenAI project or Anthropic Messages workspace. Your app continues calling the provider directly.</p>
+  <div class="actions"><a class="button button-white" href="/console?view=sources">Open provider imports</a></div>
+</section>
+<div class="container docs-layout">
+  <aside class="docs-nav"><nav aria-label="Pilot documentation">
+    <a href="#cloud">Access</a><a href="#billing">Billing</a><a href="#reporting">Call reporting</a>
+    <a href="#finance">Finance</a><a href="/security">Data handling</a>
+  </nav></aside>
+  <article class="docs-content">
+    <section id="cloud"><h2>Join your workspace</h2>
+      <p>Enter your email and one-time code on <a href="/signup">Sign up</a> within 48 hours. Your administrator assigns the project and your role. If you already joined, <a href="/login">sign in</a>.</p></section>
+    <section id="billing"><h2>Check the bill</h2>
+      <p>Admins can use scheduled API imports or select CSV file as the primary source from a specific UTC date. Check the preview before confirming. LWS keeps both sources and flags differences.</p>
+      <p>Prepare a UTF-8 CSV under 64 KiB with this header. Include one row per closed UTC day for up to 31 consecutive days. Use USD and exclusive midnight end times.</p>
+      <pre><code>provider,scope_id,start_utc,end_utc,currency,cost_basis,amount_usd,generated_at,data_refreshed_at</code></pre>
+      <p>For <code>openai</code> use <code>project_cost</code> and leave the last field empty. For <code>anthropic</code> use <code>messages_post_discount_pre_credit</code>. Use UTC timestamps ending in Z. A missing refresh time can leave the bill provisional.</p></section>
+    <section id="reporting"><h2>Connect calls when ready</h2>
+      <p>Get a reporting URL, separate feed token and signed SDK from your operator. Keep the token on your server. Use a separate feed for each provider. Report only usage counts and opaque tags.</p>
+      <h3>Python · Responses</h3>
+      <pre><code>import os
+from sdks.python.lws import Reporter, RESPONSES
+
+reporter = Reporter(os.environ["LWS_COLLECTOR_ORIGIN"], os.environ["LWS_FEED_TOKEN"])
+with reporter.attempt(RESPONSES, model, tags={"feature": "summary"}) as attempt:
+    result = attempt.observe(client.responses.create(model=model, input=user_input))</code></pre>
+      <h3>TypeScript · Responses</h3>
+      <pre><code>import { Reporter, RESPONSES } from "./sdks/typescript/lws.ts";
+
+const reporter = new Reporter(process.env.LWS_COLLECTOR_ORIGIN!, process.env.LWS_FEED_TOKEN!);
+const attempt = reporter.attempt(RESPONSES, model, {tags: {feature: "summary"}});
+const result = await attempt.run(() =&gt; client.responses.create({model, input: userInput}));</code></pre>
+      <p>Reuse the reporter across requests and close it before shutdown. Check incoming records in preview, then schedule a future UTC activation. Only one feed counts at a time.</p></section>
+    <section id="finance"><h2>Reconcile a full UTC day</h2>
+      <p>Allow 24 hours after the day closes for a fresh provider report. Check unpriced attempts and missing jobs separately. Investigators can assign issues. Admins can preview historical rates and require a second admin to publish.</p></section>
+  </article>
+</div>

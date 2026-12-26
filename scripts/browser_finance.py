@@ -1,8 +1,10 @@
 """A headless console rehearsal against a loopback-only, disposable database."""
 import os
+import secrets
 import subprocess
 import threading
 from datetime import timedelta
+from hashlib import sha256
 from io import StringIO
 from unittest.mock import patch
 
@@ -13,11 +15,11 @@ from lws.billing.test_worker import FIRST, THIRD, PostgresReplayTests, console_s
 from lws.db import connect
 
 
-def run(case):
+def run(case, *, hosted=False):
     done = threading.Event()
 
     def jobs():
-        with connect(case.dsn) as db:
+        with connect(os.environ["LWS_FINANCE_DATABASE_URL"]) as db:
             while not done.wait(0.1):
                 process_next(db)
 
@@ -31,6 +33,16 @@ def run(case):
             INSERT INTO console_memberships VALUES ('local-workspace','second-admin','admin');
             GRANT SELECT ON requests,spend_issues,issue_evidence,issue_events TO lws_console_fixture;
         """)
+        if hosted:
+            from scripts.browser_hosted import setup_roles
+
+            os.environ.update(setup_roles(case), LWS_MODE="pilot", LWS_SESSION_SECRET=secrets.token_hex(32),
+                              LWS_COOKIE_SECURE="true", LWS_MAIL_DRIVER="console")
+            for user in ("fixture-user", "second-admin"):
+                case.db.execute("""
+                    INSERT INTO pilot_invitations(code_sha256,email,workspace_id,project_id,role)
+                    VALUES (%s,%s,'local-workspace','local','admin')
+                """, (sha256((user + "-fixture-invitation-32-characters").encode()).hexdigest(), user + "@example.test"))
         run_id = case.seed_correction()
         with case.db.transaction(), case.db.cursor() as cursor:
             revision = cursor.execute("SELECT revision_id FROM ledger_comparisons WHERE day_utc=%s",
@@ -42,7 +54,8 @@ def run(case):
             thread = threading.Thread(target=jobs, daemon=True)
             thread.start()
             try:
-                subprocess.run(["node", "scripts/browser_finance.mjs", str(address[1]), str(run_id), str(FIRST)],
+                subprocess.run(["node", "scripts/browser_finance.mjs", str(address[1]), str(run_id), str(FIRST),
+                                "hosted" if hosted else "proxy"],
                                check=True, timeout=90)
             finally:
                 done.set()
@@ -54,6 +67,6 @@ if __name__ == "__main__":
     fixture = PostgresReplayTests()
     try:
         fixture.setUp()
-        run(fixture)
+        run(fixture, hosted=os.getenv("LWS_MODE") == "pilot")
     finally:
         fixture.doCleanups()

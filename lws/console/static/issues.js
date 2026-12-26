@@ -1,5 +1,6 @@
 function issueEndpoint(settings, suffix = "") {
   const query = new URLSearchParams({workspace: settings.workspace, project: settings.project});
+  if (settings.demo) query.set("demo", "1");
   if (!settings.issue) {
     if (settings.issueStatus) query.set("status", settings.issueStatus);
     if (settings.issueAfter) query.set("after", settings.issueAfter);
@@ -159,7 +160,7 @@ async function saveIssueAction(form, endpoint, body, onSuccess) {
   error.hidden = true;
   try {
     const response = await fetch(endpoint, {method: "POST", cache: "no-store", body: serialized,
-      headers: {"Content-Type": "application/json", "Idempotency-Key": key}});
+      headers: {...csrfHeaders(), "Content-Type": "application/json", "Idempotency-Key": key}});
     const result = await response.json();
     if (!response.ok) {
       if (response.status < 500) pendingIssueActions.delete(signature);

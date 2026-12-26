@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from fastapi.responses import HTMLResponse
 
 from .provider_directory import provider_cards, provider_strip
+from .saas import pilot_mode
 
 SITE = Path(__file__).with_name("site")
 PAGES = {
@@ -46,8 +47,17 @@ def marketing_page(slug, *, account=None):
         f'<a href="/{path}"' + (' aria-current="page"' if path == slug else "") + f'>{label}</a>'
         for path, label in NAV.items()
     )
-    content = (SITE / f"{slug}.html").read_text(encoding="utf-8")
+    template = slug
+    if pilot_mode():
+        if slug in {"security", "docs"}:
+            template = "pilot_" + slug
+        description = "Track OpenAI and Anthropic costs with billing imports and optional usage reporting."
+        layout = Template(layout.template.replace("Cloud BYOK", "Hosted pilot").replace(
+            "Self-hosted AI cost accounting and budgets.", "LLM cost reporting and reconciliation."))
+    content = (SITE / f"{template}.html").read_text(encoding="utf-8")
     if slug == "home":
+        if pilot_mode():
+            content = content.replace("local collector", "hosted collector")
         if account:
             query = escape(urlencode({"view": "finance", "workspace": account["workspace_id"],
                                      "project": account["project_id"]}), quote=True)
@@ -55,9 +65,10 @@ def marketing_page(slug, *, account=None):
                 workspace_query=query,
             )
             primary_href, primary_label = "/console?" + query, "Open workspace"
-            secondary_href, secondary_label = "/onboarding", "Connect a provider"
+            secondary_href, secondary_label = "/onboarding", "Connection setup"
         else:
-            preview = ""
+            preview = ('<img src="/assets/volcanic-river.jpg" alt="" width="1672" height="941" fetchpriority="high">'
+                       if pilot_mode() else (SITE / "demo_preview.html").read_text(encoding="utf-8"))
             primary_href, primary_label = "/signup", "Sign up"
             secondary_href, secondary_label = "/console?view=sources", "Connect billing"
         content = Template(content).safe_substitute(
@@ -71,7 +82,7 @@ def marketing_page(slug, *, account=None):
     elif slug == "providers":
         content = Template(content).substitute(providers=provider_cards())
     return HTMLResponse(layout.substitute(
-        title=escape(f"{title} · LWS" if title else "LWS — BYOK AI cost gateway"),
+        title=escape(f"{title} · LWS" if title else ("LWS · LLM costs" if pilot_mode() else "LWS — BYOK AI cost gateway")),
         description=escape(description, quote=True),
         navigation=navigation,
         header_actions=actions,

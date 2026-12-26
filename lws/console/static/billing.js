@@ -11,24 +11,24 @@ function billingSetup() {
         <p>Last successful API sync · ${utcDateTime(source.api_success)} &nbsp; CSV · ${utcDateTime(source.csv_success)}</p>
         ${can_manage ? `<form class="issue-form billing-form" data-policy>
           <label>Primary source<select name="source"><option value="api">API sync</option>
-            <option value="csv" ${source.primary_source === "csv" ? "selected" : ""}>Local CSV</option></select></label>
+            <option value="csv" ${source.primary_source === "csv" ? "selected" : ""}>CSV file</option></select></label>
           <label>Effective from (UTC)<input type="date" name="effective" required value="${esc(source.effective_from || snapshot.start)}"></label>
           <button class="button" type="submit">Save primary source</button>
         </form>
-        <p>The selection applies from that date until the next selection. If the primary is missing, the bill stays unavailable. API sync runs on your local schedule.</p>
+        <p>The selection applies from that date until the next selection. If the primary is missing, the bill stays unavailable. API sync runs on the configured schedule.</p>
         <form class="issue-form billing-form" data-import>
           <label>Daily cost file<input type="file" name="costs" required accept=".csv,text/csv"></label>
           <button class="button" type="submit">Preview CSV</button>
         </form>
         <div data-preview></div>
-        <p data-message role="status"></p>` : "<p>Billing settings are read-only. Changes require a local administrator and a configured billing connection.</p>"}
+        <p data-message role="status"></p>` : "<p>Billing settings are read-only. Changes require a workspace administrator and a configured billing connection.</p>"}
         ${history.length ? `<details><summary>Source decisions</summary>${history.map((d) =>
           `<p>${d.source.toUpperCase()} from ${esc(d.effective_from)} UTC · saved ${utcDateTime(d.selected_at)}</p>`).join("")}</details>` : ""}
       </div></article>`;
   }).join("");
   return `<section class="panel setup-panel">${panelHead("1. Connect billing", "Choose a dedicated project or workspace. Only the selected source counts toward spend.")}
     <div class="setup-content"><p>Use your scheduled API sync or upload a normalized USD file. Check the <a href="/docs#billing">CSV format</a> first. No provider keys are required for files.</p>
-    ${!cards ? "<p>Map a billing scope to this project in Postgres to enable imports.</p>" : ""}</div></section>
+    ${!cards ? "<p>Ask your administrator to connect a dedicated provider billing scope.</p>" : ""}</div></section>
     ${cards}
     <section class="panel setup-panel">${panelHead("2. Connect calls · optional")}
       <div class="setup-content"><p>Stop here for a provider-only report. Call records add customer and feature attribution.
@@ -39,7 +39,7 @@ function billingSetup() {
 
 async function billingPost(path, body, isFile = false, base = "/api/billing/") {
   const response = await fetch(base + path, {
-    method: "POST", headers: {"Content-Type": isFile ? "text/csv" : "application/json", "X-LWS-Billing": "1"},
+    method: "POST", headers: {...csrfHeaders(), "Content-Type": isFile ? "text/csv" : "application/json", "X-LWS-Billing": "1"},
     body: isFile ? body : JSON.stringify(body),
   });
   const result = await response.json();

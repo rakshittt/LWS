@@ -10,8 +10,8 @@ from psycopg.rows import dict_row
 
 from lws.db import connect
 
-from .saas import saas_database_url, saas_mode
-from .session_auth import current_account
+from .saas import finance_mode, pilot_mode, saas_database_url, saas_mode
+from .session_auth import current_account, require_csrf
 
 
 ISSUE_ROLES = {"investigator", "admin"}
@@ -60,14 +60,18 @@ def project_scope(cursor, subject, workspace, project):
 @contextmanager
 def scoped_cursor(request, workspace, project, *, writable=False, billing=False, finance=False):
     subject = request_subject(request)
+    if pilot_mode() and writable and request.method != "GET":
+        require_csrf(request)
     if finance:
-        if saas_mode():
+        if not finance_mode():
             raise HTTPException(403, "Self-hosted finance access required")
         dsn = os.environ.get("LWS_FINANCE_DATABASE_URL")
     elif billing:
-        if saas_mode() or not writable:
+        if not finance_mode() or not writable:
             raise HTTPException(403, "Local billing administration required")
         dsn = os.environ.get("LWS_BILLING_DATABASE_URL")
+    elif pilot_mode():
+        dsn = os.environ.get("LWS_ISSUES_DATABASE_URL" if writable else "LWS_DASHBOARD_DATABASE_URL")
     elif saas_mode() and not writable:
         dsn = saas_database_url() or os.environ.get("LWS_DASHBOARD_DATABASE_URL")
     elif writable:
@@ -90,6 +94,6 @@ def scoped_cursor(request, workspace, project, *, writable=False, billing=False,
 
 
 def issue_write_enabled(scope):
-    if saas_mode():
+    if saas_mode() and not pilot_mode():
         return scope["role"] in ISSUE_ROLES
     return scope["role"] in ISSUE_ROLES and bool(os.environ.get("LWS_ISSUES_DATABASE_URL"))

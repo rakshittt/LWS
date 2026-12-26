@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "builds": [
+    {
+      "src": "lws/vercel.py",
+      "use": "@vercel/python@45.0.0",
+      "config": {
+        "includeFiles": [
+          "lws/**",
+          "prices/**"
+        ],
+        "excludeFiles": "{.env*,.git/**,.github/**,.neon/**,.local/**,cmd/**,config/**,db/**,deploy/**,docs/**,internal/**,node_modules/**,scripts/**,sdks/**,testdata/**,tools/**,workers/**,lws/**/test_*.py}"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/lws/vercel.py"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": false
+  }
+}

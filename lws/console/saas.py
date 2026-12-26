@@ -20,11 +20,21 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,47}$")
 
 
+def pilot_mode() -> bool:
+    return os.environ.get("LWS_MODE", "").lower() == "pilot"
+
+
+def finance_mode() -> bool:
+    return pilot_mode() or not saas_mode()
+
+
 def saas_mode() -> bool:
-    return os.environ.get("LWS_MODE", "dev").lower() in {"saas", "cloud", "hosted"}
+    return os.environ.get("LWS_MODE", "dev").lower() in {"saas", "cloud", "hosted", "pilot"}
 
 
 def saas_database_url() -> str:
+    if pilot_mode():
+        return os.environ.get("LWS_SAAS_DATABASE_URL", "")
     return (
         os.environ.get("LWS_SAAS_DATABASE_URL")
         or os.environ.get("DATABASE_URL")
@@ -52,7 +62,7 @@ def _slug(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(4)}"
 
 
-def create_account(email: str, password: str) -> dict:
+def create_account(email: str, password: str, invite: str = "") -> dict:
     email = email.strip().lower()
     if not EMAIL_RE.match(email) or len(email) > 254:
         raise HTTPException(400, "Enter a valid email address")
@@ -63,23 +73,29 @@ def create_account(email: str, password: str) -> dict:
     project_id = _slug("proj")
     subject = f"account:{account_id}"
     with saas_db() as cursor:
+        role = "admin"
+        if pilot_mode():
+            invitation = cursor.execute("""
+                UPDATE pilot_invitations SET redeemed_at=clock_timestamp()
+                WHERE email=%s AND code_sha256=%s AND redeemed_at IS NULL AND expires_at > clock_timestamp()
+                RETURNING workspace_id,project_id,role
+            """, (email, api_key_digest(invite.strip()))).fetchone()
+            if not invitation:
+                raise HTTPException(403, "Check the invitation code and email or request a new invitation.")
+            workspace_id, project_id, role = (invitation[k] for k in ("workspace_id", "project_id", "role"))
         if cursor.execute("SELECT 1 FROM accounts WHERE email = %s", (email,)).fetchone():
             raise HTTPException(409, "An account with that email already exists")
         cursor.execute(
             "INSERT INTO accounts (id, email, password_hash) VALUES (%s, %s, %s)",
             (account_id, email, password_hash(password)),
         )
+        if not pilot_mode():
+            cursor.execute("INSERT INTO console_workspaces (id,name) VALUES (%s,%s)", (workspace_id, "My workspace"))
+            cursor.execute("INSERT INTO console_projects (id,workspace_id,name) VALUES (%s,%s,%s)",
+                           (project_id, workspace_id, "Production"))
         cursor.execute(
-            "INSERT INTO console_workspaces (id, name) VALUES (%s, %s)",
-            (workspace_id, "My workspace"),
-        )
-        cursor.execute(
-            "INSERT INTO console_projects (id, workspace_id, name) VALUES (%s, %s, %s)",
-            (project_id, workspace_id, "Production"),
-        )
-        cursor.execute(
-            "INSERT INTO console_memberships (workspace_id, subject, role) VALUES (%s, %s, 'admin')",
-            (workspace_id, subject),
+            "INSERT INTO console_memberships (workspace_id, subject, role) VALUES (%s, %s, %s)",
+            (workspace_id, subject, role),
         )
         cursor.execute(
             "INSERT INTO console_project_access (workspace_id, subject, project_id) VALUES (%s, %s, %s)",
@@ -96,6 +112,8 @@ def create_account(email: str, password: str) -> dict:
         "workspace_id": workspace_id,
         "project_id": project_id,
     }
+    if pilot_mode():
+        return account
     try:
         from .account_tokens import send_verification
         send_verification(account_id, email)
@@ -118,7 +136,9 @@ def authenticate_account(email: str, password: str) -> dict:
             FROM account_workspaces aw
             JOIN console_workspaces w ON w.id = aw.workspace_id
             JOIN console_projects p ON p.workspace_id = w.id
-            WHERE aw.account_id = %s
+            JOIN console_memberships m ON m.workspace_id=w.id AND m.subject='account:' || aw.account_id
+            LEFT JOIN console_project_access a ON a.workspace_id=w.id AND a.project_id=p.id AND a.subject=m.subject
+            WHERE aw.account_id = %s AND (m.role='admin' OR a.project_id IS NOT NULL)
             ORDER BY w.id, p.id LIMIT 1
             """,
             (row["id"],),

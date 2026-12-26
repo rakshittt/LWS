@@ -50,12 +50,19 @@ jobs:
           uv sync --locked --extra admin
           LWS_MODE=dev LWS_INTEGRATION=1 LWS_GATEWAY_BIN="$RUNNER_TEMP/lws-gateway" \
             uv run --locked --extra admin python -m unittest lws.ledger.test_worker lws.billing.test_worker lws.billing.test_cost_files -v
-          uv run --locked --extra admin python -m unittest lws.console.test_saas_unit sdks.python.test_lws -v
+          uv run --locked --extra admin python -m unittest lws.console.test_saas_unit sdks.python.test_lws scripts.test_hosted_deploy -v
           node --experimental-strip-types --test sdks/typescript/test_lws.mjs
           ./node_modules/.bin/tsc --strict --noEmit --target es2022 --module esnext --lib es2022,dom sdks/typescript/lws.ts
           LWS_MODE=dev LWS_INTEGRATION=1 uv run --locked --extra admin python -m scripts.browser_finance
+          LWS_MODE=pilot LWS_INTEGRATION=1 uv run --locked --extra admin python -m scripts.browser_hosted
+          LWS_MODE=pilot LWS_INTEGRATION=1 uv run --locked --extra admin python -m scripts.browser_finance
           LWS_MODE=dev uv run --locked --extra admin python -m scripts.rehearse_pilot
           LWS_MODE=dev uv run --locked --extra admin python -m scripts.replay_reporting
+
+      - name: Validate hosted application package
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund vercel@69.10.0
+          VERCEL_CLI="$RUNNER_TEMP/cli/node_modules/.bin/vercel" bash scripts/vercel_pilot.sh --check
 
   kubernetes:
     runs-on: ubuntu-24.04

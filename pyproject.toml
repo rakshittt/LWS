@@ -6,15 +6,18 @@ dependencies = [
     "psycopg[binary]==3.3.4",
     "PyYAML==6.0.3",
     "redis==7.4.0",
+    "cryptography==46.0.7",
+    "fastapi==0.165.2",
+    "python-multipart==0.0.34",
 ]
 
 [project.optional-dependencies]
 admin = [
-    "cryptography==46.0.7",
-    "fastapi==0.165.2",
-    "python-multipart==0.0.34",
     "uvicorn==0.55.0",
 ]
+
+[tool.vercel]
+entrypoint = "lws.vercel:app"
 
 [tool.uv]
 package = false

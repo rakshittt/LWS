@@ -166,7 +166,18 @@ func start() error {
 	if err != nil || !ip.IsLoopback() && !ip.IsPrivate() {
 		return errors.New("private listen address required")
 	}
-	server := http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 3 * time.Second,
+	var entrypoint http.Handler = handler
+	if publicHost, enabled := os.LookupEnv("LWS_RAILWAY_INGEST_HOST"); enabled {
+		if opts.TLSConfig == nil || os.Getenv("LWS_COLLECTOR_ADDR") != "" {
+			return errors.New("Railway requires TLS Redis and an exclusive port")
+		}
+		address, entrypoint, err = railwayIngress(publicHost, os.Getenv("PORT"), handler,
+			func(ctx context.Context) error { return client.Ping(ctx).Err() })
+		if err != nil {
+			return err
+		}
+	}
+	server := http.Server{Addr: address, Handler: entrypoint, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
 		ErrorLog: log.New(io.Discard, "", 0)}
 	return server.ListenAndServe()
@@ -174,7 +185,7 @@ func start() error {
 
 func main() {
 	if start() != nil {
-		log.Print("collector unavailable; check private address, feed configuration, price book and Redis settings")
+		log.Print("collector unavailable; check listener, feed configuration, price book and Redis settings")
 		os.Exit(1)
 	}
 }

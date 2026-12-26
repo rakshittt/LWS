@@ -72,17 +72,21 @@ class AuthEntryTests(unittest.TestCase):
         from lws.console.dashboard import console, home, workspace_preview
         from lws.console.session_auth import set_session
 
-        guest = Request({"type": "http", "headers": [], "query_string": b"demo=1"})
+        guest = Request({"type": "http", "headers": [], "query_string": b""})
+        guest_demo = Request({"type": "http", "headers": [], "query_string": b"demo=1"})
         landing = Request({"type": "http", "headers": [], "query_string": b""})
         with mock.patch.dict(os.environ, {"LWS_MODE": "saas"}):
             guest_home = home(landing).body
-            self.assertNotIn(b'src="/preview?', guest_home)
-            self.assertNotIn(b"Sample data", guest_home)
-            self.assertNotIn(b"demo=1", guest_home)
+            self.assertIn(b'src="/preview?demo=1&amp;view=finance"', guest_home)
+            self.assertIn(b"Sample data", guest_home)
+            self.assertIn(b"demo=1", guest_home)
             self.assertIn(b'view=sources', guest_home)
             self.assertNotIn(b"workspace=ws-fixture", guest_home)
+            self.assertNotIn(b"volcanic-river.jpg", guest_home)
             for page in (console, workspace_preview):
                 self.assertEqual(page(guest).headers["location"], "/login")
+            self.assertEqual(workspace_preview(guest_demo).status_code, 200)
+            self.assertEqual(console(guest_demo).status_code, 200)
             cookies = Response()
             set_session(cookies, {
                 "account_id": "acct-test", "email": "fixture@example.test", "subject": "account:acct-test",

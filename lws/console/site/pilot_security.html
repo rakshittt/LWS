@@ -1,0 +1,18 @@
+<section class="container page-hero">
+  <p class="eyebrow">Hosted pilot · Data handling</p>
+  <h1>Keep your inference keys<br><span>in your application.</span></h1>
+  <p class="lede">Your server calls your provider directly. You choose whether to share billing totals alone or add usage metadata.</p>
+  <div class="actions"><a class="button button-white" href="/docs">Review the integration</a></div>
+</section>
+<section class="container feature-detail">
+  <div><h2>What leaves your application</h2><p>The optional reporting SDK sends attempt identifiers, timing, model, usage and approved tags to the hosted collector. Keep prompts, responses, emails, credentials and personal information out of tags and issue notes.</p></div>
+  <div class="example-card"><h3>Where data goes</h3><ul class="plain-list">
+    <li>Vercel serves the console and processes billing uploads.</li>
+    <li>Railway runs the collector and scheduled workers.</li>
+    <li>Redis queues usage reports. PostgreSQL retains the ledger, account records, issues and audit history.</li>
+  </ul></div>
+</section>
+<section class="container feature-detail">
+  <div><h2>What happens during an outage</h2><p>Your model call can finish even when a report is lost. Review delivery counters and compare against independent attempt records before treating a day as complete.</p></div>
+  <div class="example-card"><h3>Customer controls</h3><p>CSV imports require no provider credentials. Optional API sync uses billing credentials in a separate job. Choose self-hosting when data must stay inside your network.</p></div>
+</section>

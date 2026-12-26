@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--end-day", type=date.fromisoformat, help="exclusive UTC date (defaults to today)")
     parser.add_argument("--ledger-account", help="gateway provider account alias to reconcile")
     parser.add_argument("--ledger-since", type=date.fromisoformat, help="first UTC day of the scope mapping")
+    parser.add_argument("--require-mapping", action="store_true", help="require the assigned hosted pilot project")
     args = parser.parse_args()
     if (args.ledger_account is None) != (args.ledger_since is None):
         parser.error("--ledger-account and --ledger-since must be given together")
@@ -33,6 +34,9 @@ def main():
     database_url = os.environ.get("DATABASE_URL")
     scope_id = os.environ.get(scope_env)
     admin_key = os.environ.get(key_env)
+    project = os.getenv("LWS_BILLING_PROJECT_ID") if args.require_mapping else None
+    if args.require_mapping and (not project or args.ledger_account is not None):
+        parser.error("Hosted sync requires LWS_BILLING_PROJECT_ID and uses the configured accounting feed")
     if not all((database_url, scope_id, admin_key)):
         logging.error("Set DATABASE_URL, %s, and %s", scope_env, key_env)
         return 1
@@ -51,7 +55,7 @@ def main():
 
     try:
         with connect(database_url) as db:
-            run_id = run_import(db, scope, admin_key, days, ledger=ledger)
+            run_id = run_import(db, scope, admin_key, days, ledger=ledger, expected_project=project)
     except ImportErrorCode as exc:
         logging.error("%s billing import failed (%s)", args.provider, exc)
         return 1

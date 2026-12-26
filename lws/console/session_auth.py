@@ -8,6 +8,8 @@ import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from hashlib import sha256
+
+from .saas import pilot_mode
 from hmac import compare_digest, new as hmac_new
 
 from fastapi import HTTPException, Request, Response
@@ -19,6 +21,8 @@ TTL_SECONDS = 60 * 60 * 24 * 14
 
 
 def cookie_secure() -> bool:
+    if pilot_mode() and os.getenv("VERCEL"):
+        return True
     mode = os.environ.get("LWS_COOKIE_SECURE", "auto").strip().lower()
     if mode in {"1", "true", "yes", "on"}:
         return True
@@ -29,7 +33,9 @@ def cookie_secure() -> bool:
 
 
 def _secret() -> bytes:
-    raw = os.environ.get("LWS_SESSION_SECRET") or os.environ.get("LWS_CREDENTIALS_KEY") or ""
+    raw = os.environ.get("LWS_SESSION_SECRET", "")
+    if not raw and not pilot_mode():
+        raw = os.environ.get("LWS_CREDENTIALS_KEY", "")
     if len(raw) < 32:
         raise HTTPException(503, "Set LWS_SESSION_SECRET (at least 32 characters) for SaaS auth")
     return sha256(raw.encode()).digest()
@@ -59,6 +65,7 @@ def _verify(token: str) -> dict | None:
 
 def set_session(response: Response, account: dict) -> None:
     payload = json.dumps({
+        "pilot": pilot_mode(),
         "account_id": account["account_id"],
         "email": account["email"],
         "subject": account["subject"],
@@ -88,7 +95,10 @@ def current_account(request: Request) -> dict | None:
     token = request.cookies.get(COOKIE)
     if not token:
         return None
-    return _verify(token)
+    account = _verify(token)
+    if account and account.get("pilot", False) == pilot_mode():
+        return account
+    return None
 
 
 def require_account(request: Request) -> dict:

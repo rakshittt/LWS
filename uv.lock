@@ -147,25 +147,25 @@ name = "lws-worker"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "cryptography" },
+    { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "redis" },
 ]
 
 [package.optional-dependencies]
 admin = [
-    { name = "cryptography" },
-    { name = "fastapi" },
-    { name = "python-multipart" },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", marker = "extra == 'admin'", specifier = "==46.0.7" },
-    { name = "fastapi", marker = "extra == 'admin'", specifier = "==0.165.2" },
+    { name = "cryptography", specifier = "==46.0.7" },
+    { name = "fastapi", specifier = "==0.165.2" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.4" },
-    { name = "python-multipart", marker = "extra == 'admin'", specifier = "==0.0.34" },
+    { name = "python-multipart", specifier = "==0.0.34" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "redis", specifier = "==7.4.0" },
     { name = "uvicorn", marker = "extra == 'admin'", specifier = "==0.55.0" },

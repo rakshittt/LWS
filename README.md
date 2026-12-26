@@ -1,5 +1,9 @@
 # LWS cost gateway
 
+For the **invite-only Vercel and Railway pilot**, follow the
+[hosted deployment guide](deploy/HOSTED_PILOT.md). Start with billing exports
+on Neon and add passive reporting while keeping existing provider calls in place.
+
 For the self-hosted financial accountability pilot, start with the
 [local billing and passive reporting guide](deploy/FINANCIAL_ACCOUNTABILITY.md).
 It covers the offline correction replay, API and CSV billing, the isolated
@@ -323,7 +327,8 @@ GRANT SELECT ON console_workspaces, console_projects, console_memberships,
 GRANT SELECT ON provider_daily_costs, provider_daily_cost_revisions,
     daily_ledger_comparison_revisions, reconciliation_runs,
     billing_csv_heads, billing_source_selections, reporting_feed_health,
-    ledger_revisions, ledger_comparisons, ledger_coverage_checks, accounting_requests TO lws_report;
+    ledger_revisions, ledger_comparisons, ledger_coverage_checks, accounting_requests,
+    price_versions, corrections TO lws_report;
 GRANT SELECT ON requests, reservations TO lws_report;
 ```
 

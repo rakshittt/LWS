@@ -18,13 +18,16 @@ from lws.db import connect
 from .access import issue_write_enabled, request_subject, scoped_cursor
 from .auth_pages import router as auth_routes
 from .billing import router as billing_routes, settings as billing_settings
-from .console_data import FAILED_FIRST_IMPORTS, billing_revision, billing_revisions, console_data, page_anchor, report_rows
+from .console_data import (
+    FAILED_FIRST_IMPORTS, billing_revision, billing_revisions, console_data, page_anchor, price_books, report_rows,
+)
 from .corrections import router as correction_routes
 from .feeds import health as feed_health, router as feed_routes
 from .investigation import Windows, compare_spend, comparison_csv
 from .issue_evidence import evidence_digest, json_payload
+from .demo_data import demo_billing, demo_snapshot
 from .marketing import marketing_page
-from .saas import saas_database_url, saas_mode
+from .saas import finance_mode, pilot_mode, saas_database_url, saas_mode
 from .session_auth import current_account
 from .spend_issues import router as issue_routes
 from .workspace_api import router as workspace_routes
@@ -53,7 +56,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _hosts = ["127.0.0.1", "localhost", *(
     name.strip() for name in os.environ.get("LWS_DASHBOARD_HOSTS", "").split(",") if name.strip()
 )]
-if saas_mode() and os.environ.get("LWS_ALLOW_ANY_HOST", "").lower() in {"1", "true", "yes"}:
+if saas_mode() and not pilot_mode() and os.environ.get("LWS_ALLOW_ANY_HOST", "").lower() in {"1", "true", "yes"}:
     _hosts.append("*")
 elif saas_mode() and not any(h not in {"127.0.0.1", "localhost"} for h in _hosts):
     # Local SaaS without explicit public hosts: allow loopback only (set LWS_DASHBOARD_HOSTS in prod).
@@ -75,6 +78,19 @@ def live():
 
 @app.get("/readyz")
 def ready():
+    if pilot_mode():
+        if len(os.getenv("LWS_SESSION_SECRET", "")) < 32:
+            return Response(status_code=503)
+        try:
+            for name, query in (("LWS_SAAS_DATABASE_URL", "SELECT email FROM pilot_invitations LIMIT 0"),
+                                ("LWS_DASHBOARD_DATABASE_URL", "SELECT id FROM console_projects LIMIT 0")):
+                if not os.getenv(name):
+                    return Response(status_code=503)
+                with connect(os.environ[name]) as db:
+                    db.execute(query)
+        except PostgresError:
+            return Response(status_code=503)
+        return Response(status_code=204)
     dsn = saas_database_url() if saas_mode() else os.environ.get("LWS_DASHBOARD_DATABASE_URL")
     if not dsn:
         if saas_mode():
@@ -110,25 +126,42 @@ def site_page(request: Request):
 
 
 def console_file(frame_ancestors):
-    return FileResponse(ASSETS / "index.html", headers={
+    headers = {
         **HEADERS,
         "Content-Security-Policy": "default-src 'none'; script-src 'self'; "
         f"style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors {frame_ancestors}; base-uri 'none'",
-    })
+    }
+    page = ASSETS / "index.html"
+    if pilot_mode():
+        content = page.read_text(encoding="utf-8").replace(
+            "<strong>Self-hosted</strong>", '<strong><a href="/settings">Pilot settings</a></strong>'
+        ).replace("Cost Gateway", "Finance")
+        return HTMLResponse(content, headers=headers)
+    return FileResponse(page, headers=headers)
+
+
+def public_demo(request: Request):
+    # A legacy demo parameter must never replace an authenticated financial report.
+    if pilot_mode() or "x-lws-proxy-token" in request.headers or not request.scope.get("query_string"):
+        return False
+    return request.query_params.get("demo") == "1" and not (saas_mode() and current_account(request))
 
 
 @app.get("/console")
 def console(request: Request):
-    if saas_mode() and not current_account(request):
+    if saas_mode() and not current_account(request) and not public_demo(request):
         return RedirectResponse("/login", status_code=307)
+    if pilot_mode() and "demo" in request.query_params:
+        return RedirectResponse("/console?" + urlencode({k: v for k, v in request.query_params.items() if k != "demo"}))
     return console_file("'none'")
 
 
 @app.get("/preview")
 def workspace_preview(request: Request):
-    if saas_mode() and not current_account(request):
-        return RedirectResponse("/login", status_code=307)
-    request_subject(request)
+    if not public_demo(request):
+        if saas_mode() and not current_account(request):
+            return RedirectResponse("/login", status_code=307)
+        request_subject(request)
     return console_file("'self'")
 
 
@@ -190,6 +223,8 @@ def billing_history(request: Request, options: Annotated[BillingQuery, Query()])
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     key = (options.provider, options.scope_id, options.day)
+    if public_demo(request):
+        return JSONResponse(json_payload(demo_billing(options)), headers=HEADERS)
     with scoped_cursor(request, options.workspace, options.project) as (cursor, scope, _):
         project = scope["project_id"]
         rows, next_page = billing_revisions(cursor, project, *key, options.before)
@@ -231,6 +266,27 @@ def request_dates(options, today):
     return start, end
 
 
+class PriceQuery(BaseModel):
+    provider: str = Field("all", pattern=r"^[a-z][a-z0-9-]{0,47}$")
+    days: int = Field(7, ge=1, le=90)
+    workspace: str = Field("", max_length=128)
+    project: str = Field("", max_length=128)
+    start: date | None = None
+    end: date | None = None
+
+
+@app.get("/api/prices")
+def prices(request: Request, options: Annotated[PriceQuery, Query()]):
+    today = datetime.now(timezone.utc).date()
+    start, end = request_dates(options, today)
+    if not (os.environ.get("LWS_DASHBOARD_DATABASE_URL") or (saas_mode() and saas_database_url())):
+        return JSONResponse({"status": "unconfigured"}, headers=HEADERS)
+    with scoped_cursor(request, options.workspace, options.project) as (cursor, scope, _):
+        payload = price_books(cursor, scope["project_id"], start, end, options.provider)
+        payload.update(status="ok", scope=scope, start=start, end=end)
+    return JSONResponse(json_payload(payload), headers=HEADERS)
+
+
 @app.get("/api/console")
 def console_snapshot(request: Request, options: Annotated[ConsoleQuery, Query()]):
     today = datetime.now(timezone.utc).date()
@@ -247,6 +303,8 @@ def console_snapshot(request: Request, options: Annotated[ConsoleQuery, Query()]
     except ValueError:
         raise HTTPException(422, "Invalid request cursor") from None
     tags = options.tags()
+    if public_demo(request):
+        return JSONResponse(json_payload(demo_snapshot(options)), headers=HEADERS)
     if not (os.environ.get("LWS_DASHBOARD_DATABASE_URL") or (saas_mode() and saas_database_url())):
         return JSONResponse({"status": "unconfigured"}, headers=HEADERS)
     with scoped_cursor(request, options.workspace, options.project) as (cursor, scope, _):
@@ -259,7 +317,7 @@ def console_snapshot(request: Request, options: Annotated[ConsoleQuery, Query()]
             payload["ledger_revision"] = str(options.ledger_revision)
         if options.view == "sources":
             payload["billing"] = billing_settings(cursor, scope)
-            payload["billing"]["approvals"] = scope["role"] == "admin" and not saas_mode() and bool(os.getenv("LWS_FINANCE_DATABASE_URL"))
+            payload["billing"]["approvals"] = scope["role"] == "admin" and finance_mode() and bool(os.getenv("LWS_FINANCE_DATABASE_URL"))
             payload["feeds"] = feed_health(cursor, scope["project_id"])
         if windows and payload["permissions"]["ledger"]:
             payload["comparison"] = compare_spend(cursor, scope["project_id"], windows, options.provider, options.dimension, tags)

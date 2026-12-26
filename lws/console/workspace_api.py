@@ -12,6 +12,7 @@ from .saas import (
     create_workspace,
     list_account_scopes,
     saas_mode,
+    pilot_mode,
 )
 from .session_auth import require_account, require_csrf, set_session
 
@@ -33,7 +34,7 @@ class ProjectBody(BaseModel):
 
 @router.get("/session/scopes")
 def session_scopes(request: Request):
-    if not saas_mode():
+    if not saas_mode() or pilot_mode():
         return JSONResponse({"status": "unsupported"}, status_code=404)
     account = require_account(request)
     rows = list_account_scopes(account["account_id"])
@@ -44,7 +45,7 @@ def session_scopes(request: Request):
 
 @router.post("/session/scope")
 def switch_scope(request: Request, body: ScopeBody):
-    if not saas_mode():
+    if not saas_mode() or pilot_mode():
         return JSONResponse({"status": "unsupported"}, status_code=404)
     account = require_account(request)
     require_csrf(request)
@@ -59,7 +60,7 @@ def switch_scope(request: Request, body: ScopeBody):
 
 @router.post("/workspaces")
 def new_workspace(request: Request, body: WorkspaceBody):
-    if not saas_mode():
+    if not saas_mode() or pilot_mode():
         return JSONResponse({"status": "unsupported"}, status_code=404)
     account = require_account(request)
     require_csrf(request)
@@ -72,7 +73,7 @@ def new_workspace(request: Request, body: WorkspaceBody):
 
 @router.post("/workspaces/{workspace_id}/projects")
 def new_project(request: Request, workspace_id: str, body: ProjectBody):
-    if not saas_mode():
+    if not saas_mode() or pilot_mode():
         return JSONResponse({"status": "unsupported"}, status_code=404)
     account = require_account(request)
     require_csrf(request)

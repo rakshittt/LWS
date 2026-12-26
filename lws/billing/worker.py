@@ -70,12 +70,18 @@ def record_failure(db, run_id, code):
     )
 
 
-def run_import(db, scope, admin_key, days, *, ledger=None, http=None):
-    run_id, project_id = db.execute("""
+def run_import(db, scope, admin_key, days, *, ledger=None, http=None, expected_project=None):
+    run = db.execute("""
         INSERT INTO reconciliation_runs (provider, scope_id, start_day_utc, end_day_utc, source, project_id)
-        VALUES (%s, %s, %s, %s, 'api', (SELECT project_id FROM console_billing_scopes WHERE provider = %s AND scope_id = %s))
+        SELECT %s, %s, %s, %s, 'api', mapping.project_id
+        FROM (SELECT (SELECT project_id FROM console_billing_scopes WHERE provider=%s AND scope_id=%s) AS project_id) mapping
+        WHERE %s::text IS NULL OR mapping.project_id=%s
         RETURNING id, project_id
-    """, (scope.provider, scope.scope_id, days.start, days.end, scope.provider, scope.scope_id)).fetchone()
+    """, (scope.provider, scope.scope_id, days.start, days.end, scope.provider, scope.scope_id,
+          expected_project, expected_project)).fetchone()
+    if run is None:
+        raise ImportErrorCode("billing_project_mismatch")
+    run_id, project_id = run
 
     try:
         report = fetch_report(http if http is not None else BillingHTTP(), scope, admin_key, days)

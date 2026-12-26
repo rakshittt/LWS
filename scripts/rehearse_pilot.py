@@ -12,6 +12,9 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import yaml
+from psycopg.conninfo import make_conninfo
+
+from lws.ledger.check_stream import check as check_stream
 
 from sdks.python.lws import Reporter, RESPONSES
 from lws.ledger.test_worker import WriterIntegration
@@ -127,7 +130,13 @@ def rehearse(case):
     check("billing-only")
     db.execute((ROOT / "testdata/pilot/direct.sql").read_text())
     redis = "unix://" + str(case.directory / "redis.sock")
-    start([sys.executable, "-m", "lws.ledger", "--direct"], DATABASE_URL=case.dsn, GW_REDIS_URL=redis)
+    check_stream(case.redis)
+    for role in ("lws_auth", "lws_report", "lws_billing", "lws_issue_writer", "lws_writer", "lws_importer"):
+        db.execute(f"CREATE ROLE {role} LOGIN")
+    for name in ("hosted-pilot", "pilot-partitions"):
+        db.execute((ROOT / "db/grants" / (name + ".sql")).read_text())
+    start([sys.executable, "-m", "lws.ledger", "--direct"],
+          DATABASE_URL=make_conninfo(case.dsn, user="lws_writer"), GW_REDIS_URL=redis)
     feeds = config["collector"]["environment"]["LWS_FEEDS_JSON"]
     assert json.loads(feeds)[0]["id"] == "fixture-feed"
     collector = start([ROOT / ".local/bin/lws-collector"], LWS_FEEDS_JSON=feeds, GW_REDIS_URL=redis,

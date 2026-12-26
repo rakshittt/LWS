@@ -5,13 +5,15 @@ from decimal import localcontext
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from lws.billing.corrections import ENGINE, current, days, preview_hash, publish
 from .access import scoped_cursor
 from .billing import Identifier, response
+from .demo_data import demo_corrections
+from .saas import finance_mode, pilot_mode
 from .console_data import billing_revision
 from .issue_evidence import evidence_digest
 from .spend_issues import IdempotencyKey
@@ -197,13 +199,41 @@ def get_draft(cursor, workspace, project, identifier, *, lock=False):
 
 
 @router.get("/corrections")
-def list_drafts(request: Request, workspace: Identifier, project: Identifier, issue_id: UUID):
-    with scoped_cursor(request, workspace, project, finance=True) as (cursor, scope, _):
-        admin(scope)
-        return response(cursor.execute("""
-            SELECT id,status,model,created_at FROM corrections
-            WHERE workspace_id=%s AND project_id=%s AND issue_id=%s ORDER BY created_at DESC LIMIT 100
-        """, (workspace,project,issue_id)).fetchall())
+def list_drafts(request: Request, workspace: str = Query("", max_length=128),
+                project: str = Query("", max_length=128), issue_id: UUID | None = None):
+    if not pilot_mode() and request.query_params.get("demo") == "1":
+        return response(demo_corrections())
+    if issue_id is not None:
+        if not workspace or not project:
+            raise HTTPException(422, "Workspace and project are required")
+        with scoped_cursor(request, workspace, project, finance=True) as (cursor, scope, _):
+            admin(scope)
+            return response(cursor.execute("""
+                SELECT id,status,model,created_at FROM corrections
+                WHERE workspace_id=%s AND project_id=%s AND issue_id=%s ORDER BY created_at DESC LIMIT 100
+            """, (workspace,project,issue_id)).fetchall())
+    from os import environ
+    from .console_data import can_select
+
+    def listed(cursor, scope):
+        rows = cursor.execute("""
+            SELECT id::text AS id, issue_id::text AS issue_id, status, model, created_at, actor
+            FROM corrections
+            WHERE workspace_id=%s AND project_id=%s
+            ORDER BY created_at DESC LIMIT 100
+        """, (scope["workspace_id"], scope["project_id"])).fetchall()
+        return response({"status": "ok", "available": True, "corrections": rows, "scope": scope})
+
+    with scoped_cursor(request, workspace, project) as (cursor, scope, _):
+        if can_select(cursor, "corrections"):
+            return listed(cursor, scope)
+        role = scope["role"]
+        fallback_scope = scope
+    if role == "admin" and finance_mode() and environ.get("LWS_FINANCE_DATABASE_URL"):
+        with scoped_cursor(request, workspace, project, finance=True) as (cursor, scope, _):
+            admin(scope)
+            return listed(cursor, scope)
+    return response({"status": "ok", "available": False, "corrections": [], "scope": fallback_scope})
 
 
 @router.get("/corrections/{identifier}")

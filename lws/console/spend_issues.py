@@ -11,8 +11,9 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .access import ISSUE_ROLES, issue_write_enabled, scoped_cursor
+from .demo_data import demo_issues
 from .investigation import Windows
-from .saas import saas_mode
+from .saas import finance_mode, pilot_mode
 from .issue_evidence import evidence_digest, json_payload, snapshot_billing, snapshot_spend
 
 
@@ -179,6 +180,8 @@ def append_event(cursor, scope, issue, version, actor, key, digest, kind, detail
 @router.get("")
 def inbox(request: Request, options: Annotated[InboxQuery, Query()]):
     after = cursor_key(options.after)
+    if not pilot_mode() and request.query_params.get("demo") == "1":
+        return respond(demo_issues())
     with scoped_cursor(request, options.workspace, options.project) as (cursor, scope, _):
         where = SCOPE_WHERE
         args = scope_args(scope)
@@ -202,7 +205,7 @@ def issue_detail(request: Request, issue_id: UUID, options: ProjectOptions):
         data = issue_details(cursor, scope, issue_id)
         can_write = issue_write_enabled(scope)
         data.update(status="ok", scope=scope, can_write=can_write,
-                    corrections=scope["role"] == "admin" and not saas_mode() and bool(os.getenv("LWS_FINANCE_DATABASE_URL")),
+                    corrections=scope["role"] == "admin" and finance_mode() and bool(os.getenv("LWS_FINANCE_DATABASE_URL")),
                     owners=owners(cursor, scope) if can_write else [],
                     can_export=bool(os.environ.get("LWS_ISSUES_DATABASE_URL")))
     return respond(data)

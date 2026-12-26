@@ -14,7 +14,7 @@ from lws.billing.providers import ImportErrorCode
 from lws.billing.worker import BillingScope
 from .access import scoped_cursor
 from .issue_evidence import evidence_digest, json_payload
-from .saas import saas_mode
+from .saas import finance_mode, pilot_mode
 
 router = APIRouter(prefix="/api/billing")
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
@@ -56,7 +56,8 @@ def settings(cursor, scope):
         WHERE s.project_id=%s ORDER BY s.id DESC LIMIT 100
     """, (project,)).fetchall()
     return {"sources": sources, "selections": decisions,
-            "can_manage": scope["role"] == "admin" and not saas_mode() and bool(os.getenv("LWS_BILLING_DATABASE_URL"))}
+            "pilot": pilot_mode(),
+            "can_manage": scope["role"] == "admin" and finance_mode() and bool(os.getenv("LWS_BILLING_DATABASE_URL"))}
 
 
 @router.get("/sources")
@@ -115,7 +116,7 @@ def select_source(request: Request, target: Selection):
 async def csv_body(request: Request):
     if request.headers.get("content-type", "").split(";")[0] != "text/csv":
         raise HTTPException(415, "Send a UTF-8 CSV file")
-    if request.headers.get("x-lws-billing") != "1" or saas_mode():
+    if request.headers.get("x-lws-billing") != "1" or not finance_mode():
         raise HTTPException(403, "Local billing administration required")
     raw = bytearray()
     async for chunk in request.stream():

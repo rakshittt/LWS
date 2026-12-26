@@ -8,5 +8,4 @@ __pycache__/
 bin/
 .neon
 node_modules/
-.neon
-node_modules/
+.vercel/
