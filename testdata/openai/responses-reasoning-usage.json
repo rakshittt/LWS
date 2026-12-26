@@ -1,0 +1,7 @@
+{
+  "input_tokens": 75,
+  "input_tokens_details": {"cached_tokens": 0},
+  "output_tokens": 1186,
+  "output_tokens_details": {"reasoning_tokens": 1024},
+  "total_tokens": 1261
+}

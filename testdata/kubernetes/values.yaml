@@ -1,0 +1,17 @@
+images:
+  gateway: lws-gateway:ci
+  worker: lws-worker:ci
+  console: lws-console:ci
+development:
+  allowUnpinnedImages: true
+gateway:
+  existingSecret: ci-gateway
+  openaiAccount: fixture
+  spool:
+    persistent: false
+writer:
+  existingSecret: ci-writer
+console:
+  existingSecret: ci-console
+migration:
+  existingSecret: ci-migrate

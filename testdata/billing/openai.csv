@@ -1,0 +1,2 @@
+provider,scope_id,start_utc,end_utc,currency,cost_basis,amount_usd,generated_at,data_refreshed_at
+openai,proj_fixture,2026-11-18T00:00:00Z,2026-11-19T00:00:00Z,USD,project_cost,1040.00,2026-11-20T00:00:00Z,

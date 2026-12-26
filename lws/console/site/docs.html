@@ -1,0 +1,224 @@
+<section class="container page-hero docs-hero">
+  <p class="eyebrow">Docs</p>
+  <h1>Connect your app to LWS Cloud.</h1>
+  <p class="lede">Bring your own OpenAI or Anthropic key. Apps call your hosted gateway with an LWS key, and Finance shows costs by product feature. Local Compose is available for self-hosted deployments.</p>
+  <div class="actions">
+    <a class="button button-white" href="#cloud">Cloud BYOK <span class="site-icon icon-right" aria-hidden="true"></span></a>
+    <a class="button button-quiet" href="#finance">Finance tagging <span class="site-icon icon-right" aria-hidden="true"></span></a>
+  </div>
+</section>
+<div class="container docs-layout">
+  <aside class="docs-nav"><nav aria-label="Documentation contents">
+    <strong>Paths</strong>
+    <a href="#cloud">Cloud BYOK</a>
+    <a href="#solo">Local gateway</a>
+    <a href="#enterprise">Enterprise self-host</a>
+    <strong>Reference</strong>
+    <a href="#finance">Finance &amp; tagging</a>
+    <a href="#compatible">Compatible providers</a>
+    <a href="#attribution">Attribution headers</a>
+    <a href="#budgets">Budget policies</a>
+    <a href="#billing">Billing imports</a>
+    <a href="#console">Console access</a>
+    <a href="#optimize">Optimize spend</a>
+  </nav></aside>
+  <article class="docs-content">
+    <section id="cloud">
+      <h2>Path A — LWS Cloud (BYOK)</h2>
+      <p>Goal: two steps—sign up, then connect (provider key + LWS key in one submit)—and open <strong>Finance</strong>.</p>
+      <h3>1. Create an account</h3>
+      <p>Open <a class="inline-link" href="/signup">Sign up</a>. LWS creates a workspace and production project for you.</p>
+      <h3>2. Connect (BYOK + mint)</h3>
+      <p>On <a class="inline-link" href="/onboarding">Onboarding</a>, paste an OpenAI or Anthropic API key and submit <strong>Connect and mint key</strong>. LWS encrypts the provider secret with <code>LWS_CREDENTIALS_KEY</code> (AES-GCM), mints an LWS API key, and shows the secret once with SDK snippets.</p>
+      <pre><code>from openai import OpenAI
+
+client = OpenAI(
+    api_key="lws_…",          # minted once; LWS stores a SHA-256 hash
+    base_url="https://api.&lt;your-domain&gt;/v1",
+)</code></pre>
+      <p>Anthropic clients use the same LWS key as <code>X-Api-Key</code> against <code>https://api.&lt;your-domain&gt;</code>. Manage extra keys later in Settings.</p>
+      <h3>3. Open Finance</h3>
+      <p>Open <a class="inline-link" href="/console?view=finance">Finance</a> for feature mix and next actions, or <a class="inline-link" href="/console?view=requests">Calls</a> for a single request’s endpoint, tokens, and $.</p>
+      <h3>4. Operate the cloud stack</h3>
+      <p>Official data plane is <strong>Neon</strong> (Postgres) and <strong>Upstash</strong> (Redis over <code>rediss://</code>). Put pooled Neon URL in <code>DATABASE_URL</code>, direct Neon URL in <code>LWS_MIGRATE_DATABASE_URL</code>, and Upstash Redis URL in <code>GW_REDIS_URL</code>. Then:</p>
+      <pre><code>cp .env.saas.example .env.saas   # fill Neon + Upstash + secrets
+set -a && source .env.saas && set +a
+docker compose --project-directory . -f deploy/compose/compose.saas.cloud.yaml up -d --build --wait
+# or: ./scripts/run_saas_native.sh</code></pre>
+      <p>Terminate TLS in front of <code>:8080</code> (gateway) and <code>:8090</code> (admin). Enable HSTS on the public hostnames. Keep Postgres and Redis on the private network. Example Caddy snippet:</p>
+      <pre><code>api.example.com {
+  encode gzip
+  reverse_proxy gateway:8080
+  header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+console.example.com {
+  encode gzip
+  reverse_proxy admin:8090
+  header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}</code></pre>
+      <p>Local HTTP sessions use <code>LWS_COOKIE_SECURE=auto</code> (Secure only when the public API base is HTTPS). Host apps without Docker via <code>scripts/run_saas_native.sh</code>.</p>
+      <p class="tip">Smoke path: <code>scripts/smoke_saas.sh</code> (signup → connect → curl → Finance/Calls). Use <code>scripts/mock_openai_upstream.py</code> and <code>GW_OPENAI_URL</code> for CI without a live provider key.</p>
+    </section>
+
+    <section id="solo">
+      <h2>Path B — Local gateway</h2>
+      <p>Goal: run everything on <code>127.0.0.1</code> with env-based provider keys (dev fallback).</p>
+      <h3>1. Start local services and the gateway</h3>
+      <p>Use Go 1.27.4, Python 3.13, <code>uv</code>, and Docker Compose. Set the database password once for a fresh volume.</p>
+      <pre><code>export LWS_DB_PASSWORD="$(openssl rand -hex 18)"
+export DATABASE_URL="postgresql://lws:$LWS_DB_PASSWORD@127.0.0.1:15432/lws"
+export GW_REDIS_URL=redis://127.0.0.1:16379/0
+docker compose --project-directory . -f deploy/compose/compose.yaml up -d --wait
+uv sync --locked
+uv run --locked python -m lws.ledger --migrate
+uv run --locked python -m lws.ledger</code></pre>
+      <p>In another shell, set a provider key and a gateway key for your client:</p>
+      <pre><code>export GW_API_KEY="$(openssl rand -hex 32)"
+export GW_REDIS_URL=redis://127.0.0.1:16379/0
+# also set OPENAI_API_KEY and/or ANTHROPIC_API_KEY
+go run ./cmd/gateway</code></pre>
+      <h3>2. Point your SDK at the gateway</h3>
+      <p>OpenAI clients use <code>http://127.0.0.1:8080/v1</code>. Anthropic clients use <code>http://127.0.0.1:8080</code>. Authenticate with <code>GW_API_KEY</code>.</p>
+      <pre><code>curl http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $GW_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Gw-Feature: post_generation' \
+  -d '{"model":"gpt-5.4-mini","messages":[{"role":"user","content":"Say hello"}]}'</code></pre>
+      <h3>3. Read Finance in the console</h3>
+      <p>Follow <a class="inline-link" href="#console">console access setup</a> to connect the ledger and configure sign-in. Open <a class="inline-link" href="/console?view=finance">Finance</a> for feature mix or <a class="inline-link" href="/console?view=requests">Calls</a> for a single request.</p>
+      <p class="tip">Tip: tag <code>X-Gw-Feature</code> even as a solo user—that value is your chart of accounts for AI spend.</p>
+    </section>
+
+    <section id="enterprise">
+      <h2>Path C — Enterprise self-host</h2>
+      <p>Goal: attribute every call, enforce budgets, reconcile daily provider bills, and investigate gaps with RBAC—on your own infra (identity proxy optional).</p>
+      <h3>1. Compose, migrate, and write the ledger</h3>
+      <p>Use the same <a class="inline-link" href="#solo">data services as the local gateway</a>. Keep the writer running whenever the gateway records traffic.</p>
+      <h3>2. Virtual keys and projects</h3>
+      <p>Configure <code>GW_KEYS_JSON</code> with per-project virtual keys (<code>id</code>, <code>project_id</code>, <code>sha256</code> of each secret). Use distinct provider account aliases (<code>GW_OPENAI_ACCOUNT</code> / <code>GW_ANTHROPIC_ACCOUNT</code>) when you will compare against billing scopes.</p>
+      <h3>3. Standardize attribution headers</h3>
+      <p>Require clients to send <a class="inline-link" href="#attribution">X-Gw-*</a> tags. Untagged dimensions land in <code>unattributed</code>—track that share in Spend and Investigate.</p>
+      <h3>4. Budgets for agents</h3>
+      <p>Ship <a class="inline-link" href="#budgets">budget policies</a> for customer, feature, key, or run. Hard limits return HTTP 429 before the provider call.</p>
+      <h3>5. Billing import and reconciliation</h3>
+      <p>Import OpenAI project or Anthropic workspace daily costs, then compare to the ledger. See <a class="inline-link" href="#billing">Billing imports</a>.</p>
+      <h3>6. Console RBAC and issues</h3>
+      <p>Use a read-only report role, identity proxy headers, and optional issue-writer role. Investigators create issues from costly contributors or flagged billing days. See <a class="inline-link" href="#console">Read-only console</a>.</p>
+    </section>
+
+    <section id="finance">
+      <h2>Finance &amp; feature tagging</h2>
+      <p>LWS is the personal/enterprise finance layer for LLM usage. After traffic flows through the gateway, <strong>Finance</strong> answers: where is money going (by <code>X-Gw-Feature</code>), what drives cost (input / output / cache_read / reasoning), and what to do next (tag, cache, shrink prompts, switch models, budget runs).</p>
+      <p>Apps label behaviors with headers. LWS never stores prompts or responses—insights are ledger- and usage-based only.</p>
+      <h3>Chart of accounts</h3>
+      <p>Map each product surface to a stable <code>X-Gw-Feature</code> value. Examples for a content SaaS:</p>
+      <dl class="definition-table"><div><dt>post_generation</dt><dd>Primary post writer</dd></div><div><dt>idea_repurpose</dt><dd>Turn notes into drafts</dd></div><div><dt>voice_call</dt><dd>Realtime / phone / voice session</dd></div><div><dt>image_generation</dt><dd>Image create/edit</dd></div><div><dt>video_generation</dt><dd>Video create</dd></div><div><dt>agent_digest</dt><dd>Multi-step agent path (pair with <code>X-Gw-Run-Id</code>)</dd></div></dl>
+      <h3>Use cases (text, voice, image, video)</h3>
+      <p>Finance also infers a <strong>use case</strong> from the model name and API endpoint—without reading prompts:</p>
+      <dl class="definition-table"><div><dt>text_generation</dt><dd>Chat Completions, Responses, Messages</dd></div><div><dt>voice_call</dt><dd>Realtime / audio / TTS / Whisper-style models</dd></div><div><dt>image_generation</dt><dd><code>/v1/images</code> or image models (e.g. gpt-image, dall-e)</dd></div><div><dt>video_generation</dt><dd><code>/v1/videos</code> or video models (e.g. sora)</dd></div><div><dt>embedding</dt><dd>Embedding endpoints and models</dd></div></dl>
+      <p>Spend explorer can group by <code>modality</code>. Tag features explicitly when one chat model serves multiple product behaviors.</p>
+      <h3>SDK snippets</h3>
+      <pre><code>from openai import OpenAI
+
+client = OpenAI(api_key="lws_…", base_url="https://api.example.com/v1")
+client.chat.completions.create(
+    model="gpt-5.4-mini",
+    messages=[{"role": "user", "content": "Draft a post"}],
+    extra_headers={
+        "X-Gw-Feature": "post_generation",
+        "X-Gw-Customer": "solo",
+        "X-Gw-Run-Id": "run_batch_posts",
+    },
+)</code></pre>
+      <pre><code>import anthropic
+
+client = anthropic.Anthropic(api_key="lws_…", base_url="https://api.example.com")
+client.messages.create(
+    model="claude-sonnet-5",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Repurpose this idea"}],
+    extra_headers={"X-Gw-Feature": "idea_repurpose", "X-Gw-Customer": "solo"},
+)</code></pre>
+      <p>Open <a class="inline-link" href="/console?view=finance">Finance</a> after sending tagged requests through the gateway. See the <a class="inline-link" href="#attribution">full list of attribution headers</a>.</p>
+    </section>
+
+    <section id="compatible">
+      <h2>Compatible providers</h2>
+      <p>Choose a Chat Completions base URL from the <a class="inline-link" href="/providers">provider directory</a>. Create a JSON routes file and keep only the entries you want.</p>
+      <pre><code>[
+  {"id":"gemini","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","api_key_env":"GEMINI_API_KEY"},
+  {"id":"ollama","base_url":"http://127.0.0.1:11434/v1"}
+]</code></pre>
+      <pre><code>export GW_COMPAT_ROUTES_FILE=config/providers.example.json
+go run ./cmd/gateway</code></pre>
+      <p>For Gemini, set the OpenAI SDK base URL to <code>http://127.0.0.1:8080/providers/gemini/v1</code>. Costs stay unpriced until you add price-book entries and set <code>standard_usage_rates</code>. Hard spend policies reject compatible routes. Daily billing imports use native OpenAI and Anthropic only.</p>
+    </section>
+
+    <section id="attribution">
+      <h2>Attribution headers</h2>
+      <p>Omitted tags appear as <code>unattributed</code>.</p>
+      <dl class="definition-table"><div><dt>X-Gw-Customer</dt><dd>Customer or tenant identifier</dd></div><div><dt>X-Gw-Feature</dt><dd>Feature driving the call</dd></div><div><dt>X-Gw-Team</dt><dd>Team or owner</dd></div><div><dt>X-Gw-Run-Id</dt><dd>Stable identifier shared across an agent run</dd></div><div><dt>X-Gw-Env</dt><dd>Environment such as staging or production</dd></div></dl>
+    </section>
+
+    <section id="budgets">
+      <h2>Budget policies</h2>
+      <p>With Redis and the ledger writer running:</p>
+      <pre><code>export GW_BUDGETS_FILE=config/budgets.example.json
+export GW_LOOP_HMAC_KEY="$(openssl rand -hex 32)"
+go run ./cmd/gateway</code></pre>
+      <p>Configure scope, window, and soft or hard limits. Hard budget or run-cap rejections return HTTP 429. Strict policies use <code>fail_closed</code> when dependencies are unavailable.</p>
+    </section>
+
+    <section id="billing">
+      <h2>Billing imports</h2>
+      <p>Self-hosted administrators can open <a href="/console?view=sources">Provider imports</a> to select a primary for each mapped project or workspace. A second source is a cross-check. Only one bill counts.</p>
+      <h3>Local CSV without a provider key</h3>
+      <p>Normalize the provider report locally to this exact UTF-8 header. Supply one row per consecutive closed UTC day, ordered earliest first, up to 31 days and 64 KiB. Use midnight boundaries, an exclusive end, and decimal USD. Preview the daily amounts before confirming.</p>
+      <pre><code>provider,scope_id,start_utc,end_utc,currency,cost_basis,amount_usd,generated_at,data_refreshed_at</code></pre>
+      <p>Use <code>openai</code> with <code>project_cost</code> or <code>anthropic</code> with <code>messages_post_discount_pre_credit</code>. Use the provider's timestamps in <code>YYYY-MM-DDTHH:MM:SSZ</code> format. Leave unknown values blank. Leave the watermark blank for OpenAI. Missing generation time or missing Anthropic coverage keeps an import provisional. Native provider CSV layouts still need local verification.</p>
+      <h3>Scheduled API sync</h3>
+      <p>Apply migrations first. For OpenAI set <code>LWS_OPENAI_PROJECT_ID</code> and <code>OPENAI_ADMIN_KEY</code>. For Anthropic set <code>LWS_ANTHROPIC_WORKSPACE_ID</code> and <code>ANTHROPIC_ADMIN_KEY</code>.</p>
+      <pre><code>uv run --locked python -m lws.billing openai
+uv run --locked python -m lws.billing anthropic</code></pre>
+      <p>Default window: last seven closed UTC days. For ledger comparison, set a dedicated account alias and first comparable day:</p>
+      <pre><code>uv run --locked python -m lws.billing openai \
+  --ledger-account pilot-openai --ledger-since YYYY-MM-DD</code></pre>
+      <p>Days stay provisional for at least 24 hours after day close. Gaps strictly over 2% of the provider total are flagged. Open Revision history on a UTC day to see the exact import and ledger comparison recorded for that run.</p>
+    </section>
+
+    <section id="reporting">
+      <h2>Optional call reporting</h2>
+      <p>Keep your provider client and URL. Run the private collector and the direct writer inside your network. Choose a preconfigured feed in Provider imports. Use a local JSONL export or a server-side callback in Python or TypeScript. Each observed retry needs a fresh attempt ID. Reuse that ID only for delivery retries.</p>
+      <p>Supply opaque tags and provider usage only. Keep prompts, output, free-form errors, tool arguments and keys out of the feed. A preview does not count toward spend. Activate one feed at a future UTC time. A report can miss retries hidden by the provider SDK.</p>
+    </section>
+
+    <section id="console">
+      <h2>Console access</h2>
+      <p>On LWS Cloud (<code>LWS_MODE=saas</code>), sign in with email/password—no identity proxy. For enterprise self-host, create a reporting login and grant read access to billing and ledger tables (see README).</p>
+      <pre><code>CREATE ROLE lws_report LOGIN;
+\password lws_report
+GRANT USAGE ON SCHEMA public TO lws_report;
+GRANT SELECT ON provider_daily_costs, provider_daily_cost_revisions,
+    daily_ledger_comparison_revisions, reconciliation_runs, billing_csv_heads,
+    billing_source_selections, reporting_feed_health,
+    ledger_revisions, ledger_comparisons, accounting_requests TO lws_report;
+GRANT SELECT ON console_workspaces, console_projects, console_memberships,
+    console_project_access, console_billing_scopes TO lws_report;
+GRANT SELECT ON requests, reservations TO lws_report;</code></pre>
+      <pre><code>uv run --locked --extra admin python -m lws.console</code></pre>
+      <a class="inline-link" href="/console">Open the console <span class="site-icon icon-up" aria-hidden="true"></span></a>
+    </section>
+
+    <section id="optimize">
+      <h2>Optimize spend</h2>
+      <ul class="plain-list">
+        <li><strong>Start in Finance.</strong> See feature mix and cost drivers, then follow an insight (tag, cache, shorten output, prefer cheaper model, budget a run).</li>
+        <li><strong>Read the call.</strong> In Calls, check endpoint, model, input vs output tokens, and line-item $. Large output or reasoning often dominates cost.</li>
+        <li><strong>Tag every surface.</strong> High <code>unattributed</code> share means you cannot assign owners—fix features and customers before cutting models.</li>
+        <li><strong>Compare windows.</strong> Use Investigate to see which customer or feature drove a spend jump, then open the underlying calls.</li>
+        <li><strong>Cap agents.</strong> Put hard budgets and run concurrency limits on agentic <code>X-Gw-Run-Id</code> traffic.</li>
+        <li><strong>Trust the bill.</strong> Enterprise teams should reconcile daily provider totals so ledger gaps (missing usage, discounts) stay explainable.</li>
+      </ul>
+    </section>
+  </article>
+</div>

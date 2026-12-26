@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>LWS · Cost Gateway</title>
+  <link rel="preload" href="/assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tokens.css?v=1">
+  <link rel="stylesheet" href="/assets/console.css?v=13">
+  <script defer src="/assets/issues.js?v=11"></script>
+  <script defer src="/assets/corrections.js?v=1"></script>
+  <script defer src="/assets/feeds.js?v=1"></script>
+  <script defer src="/assets/billing.js?v=2"></script>
+  <script defer src="/assets/console.js?v=13"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to workspace</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <a class="brand" href="?view=requests" data-view="requests" aria-label="LWS calls">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span><strong>LWS</strong><small>Cost Gateway</small></span>
+      </a>
+      <nav id="navigation" aria-label="Main"></nav>
+      <div class="sidebar-footer">
+        <span class="local-dot" aria-hidden="true"></span>
+        <span><strong>Self-hosted</strong><small><a href="/">LWS website <span aria-hidden="true">↗</span></a></small></span>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Workspace</span><span class="crumb-chevron" aria-hidden="true">/</span><strong id="breadcrumb">Overview</strong></div>
+        <div class="top-actions">
+          <span class="data-label"><span class="status-dot" aria-hidden="true"></span>Live data</span>
+          <button id="quick-open" class="button icon-button" type="button" aria-label="Go to a view" title="Go to a view (Ctrl/⌘ K)"></button>
+          <button id="theme" class="button icon-button" type="button" aria-label="Switch color theme"></button>
+        </div>
+      </header>
+      <main id="workspace" tabindex="-1">
+        <div class="page-head">
+          <div><h1 id="page-title">Spend overview</h1><p id="page-subtitle"></p></div>
+          <div class="page-actions">
+            <label class="select-wrap" id="project-field" hidden><span class="sr-only">Workspace and project</span><select id="project"></select></label>
+            <label class="select-wrap" id="provider-field"><span class="sr-only">Provider</span><select id="provider">
+              <option value="all">All providers</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option>
+            </select></label>
+            <label class="select-wrap" id="days-field"><span class="sr-only">Date range</span><select id="days">
+              <option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+            </select></label>
+            <button id="refresh" class="button icon-button" type="button" aria-label="Refresh data" title="Refresh data"></button>
+          </div>
+        </div>
+        <section id="content" aria-label="Console data" aria-busy="true">
+          <div class="initial-panel">Loading workspace…</div>
+          <noscript><p>Enable JavaScript for the console or <a href="/report">open the daily report</a>.</p></noscript>
+        </section>
+        <div id="announcement" class="sr-only" role="status"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="quick-dialog" aria-labelledby="quick-title">
+    <div class="dialog-head"><h2 id="quick-title">Go to a view</h2><form method="dialog"><button class="button icon-button" aria-label="Close" value="close" id="quick-close"></button></form></div>
+    <label class="sr-only" for="quick-filter">Find a view</label>
+    <input id="quick-filter" type="search" placeholder="Find a view…" autocomplete="off">
+    <div id="quick-list"></div>
+  </dialog>
+  <dialog id="create-issue-dialog" aria-labelledby="create-issue-title">
+    <div class="dialog-head"><h2 id="create-issue-title">Create issue</h2></div>
+    <form id="create-issue-form" class="issue-form">
+      <p id="issue-source-caption"></p>
+      <label>Issue title<input id="issue-title" name="title" required maxlength="160" type="text"></label>
+      <p id="create-issue-error" class="issue-error" role="alert" hidden></p>
+      <div class="issue-actions"><button class="button primary" type="submit">Save issue</button>
+      <button class="button subtle" id="cancel-issue" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<div class="preview-switcher" role="group" aria-label="Workspace views">
+  <button type="button" data-preview="finance" aria-pressed="true">Finance</button>
+  <button type="button" data-preview="requests" aria-pressed="false">Calls</button>
+  <button type="button" data-preview="spend" aria-pressed="false">Spend</button>
+</div>
+<div class="preview-window">
+  <div class="preview-bar">
+    <span class="preview-title"><span class="mini-mark" aria-hidden="true"></span>LWS Console</span>
+    <span class="preview-label">Live data</span>
+    <a href="/console?$workspace_query" id="expand-preview">Open console <span class="site-icon icon-up" aria-hidden="true"></span></a>
+  </div>
+  <iframe id="product-preview" src="/preview?$workspace_query" title="Live LWS workspace"></iframe>
+</div>

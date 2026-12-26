@@ -1,0 +1,160 @@
+# SaaS apps against managed Neon + Upstash (no local Postgres/Redis).
+#
+#   docker compose --project-directory . --env-file .env --env-file .env.local -f deploy/compose/compose.saas.cloud.yaml up -d --build --wait
+#
+# Requires: DATABASE_URL, DATABASE_URL_UNPOOLED (or LWS_MIGRATE_DATABASE_URL), GW_REDIS_URL,
+#           LWS_CREDENTIALS_KEY, LWS_SESSION_SECRET
+
+services:
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL_UNPOOLED:-${LWS_MIGRATE_DATABASE_URL:?Set DATABASE_URL_UNPOOLED to the Neon direct URL}}
+    command: ["python", "-m", "workers.writer", "--migrate"]
+    restart: "no"
+
+  writer:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Neon pooled URL}
+      GW_REDIS_URL: ${GW_REDIS_URL:?Set GW_REDIS_URL to the Upstash rediss:// URL}
+    command: ["python", "-m", "workers.writer"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,sys,redis; r=redis.from_url(os.environ['GW_REDIS_URL'],socket_connect_timeout=3,socket_timeout=3); sys.exit(0 if r.exists('lws:writer:healthy') else 1)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.gateway
+    environment:
+      LWS_MODE: saas
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Neon pooled URL}
+      GW_REDIS_URL: ${GW_REDIS_URL:?Set GW_REDIS_URL to the Upstash rediss:// URL}
+      LWS_CREDENTIALS_KEY: ${LWS_CREDENTIALS_KEY:?Set LWS_CREDENTIALS_KEY}
+      GW_LISTEN: 0.0.0.0:8080
+      GW_PRICE_BOOK: /app/prices/v0.1.yaml
+      GW_OPENAI_URL: ${GW_OPENAI_URL:-https://api.openai.com}
+      GW_ANTHROPIC_URL: ${GW_ANTHROPIC_URL:-https://api.anthropic.com}
+    ports:
+      - "8080:8080"
+    depends_on:
+      writer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 10s
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: console
+    environment:
+      LWS_MODE: saas
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Neon pooled URL}
+      LWS_DASHBOARD_DATABASE_URL: ${DATABASE_URL}
+      LWS_ISSUES_DATABASE_URL: ${DATABASE_URL}
+      LWS_CREDENTIALS_KEY: ${LWS_CREDENTIALS_KEY:?Set LWS_CREDENTIALS_KEY}
+      LWS_SESSION_SECRET: ${LWS_SESSION_SECRET:?Set LWS_SESSION_SECRET}
+      LWS_PUBLIC_API_BASE: ${LWS_PUBLIC_API_BASE:-http://127.0.0.1:8080}
+      LWS_COOKIE_SECURE: ${LWS_COOKIE_SECURE:-auto}
+      LWS_DASHBOARD_HOSTS: ${LWS_DASHBOARD_HOSTS:-127.0.0.1,localhost}
+      LWS_ALLOW_ANY_HOST: ${LWS_ALLOW_ANY_HOST:-1}
+      LWS_MAIL_DRIVER: ${LWS_MAIL_DRIVER:-console}
+      GW_REDIS_URL: ${GW_REDIS_URL}
+      LWS_CONSOLE_BASE: ${LWS_CONSOLE_BASE:-http://127.0.0.1:8090}
+    command: ["python", "-m", "workers.admin", "--host", "0.0.0.0", "--port", "8090"]
+    ports:
+      - "8090:8090"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/readyz', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 10s
+    restart: unless-stopped
+
+  reconcile-openai:
+    profiles: ["billing"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      LWS_OPENAI_PROJECT_ID: ${LWS_OPENAI_PROJECT_ID:-}
+      OPENAI_ADMIN_KEY: ${OPENAI_ADMIN_KEY:-}
+    command:
+      [
+        "python",
+        "-m",
+        "workers.reconciliation",
+        "openai",
+        "--ledger-account",
+        "${LWS_OPENAI_LEDGER_ACCOUNT:-default}",
+        "--ledger-since",
+        "${LWS_OPENAI_LEDGER_SINCE:-2024-01-01}",
+      ]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  reconcile-anthropic:
+    profiles: ["billing"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      LWS_ANTHROPIC_WORKSPACE_ID: ${LWS_ANTHROPIC_WORKSPACE_ID:-}
+      ANTHROPIC_ADMIN_KEY: ${ANTHROPIC_ADMIN_KEY:-}
+    command:
+      [
+        "python",
+        "-m",
+        "workers.reconciliation",
+        "anthropic",
+        "--ledger-account",
+        "${LWS_ANTHROPIC_LEDGER_ACCOUNT:-default}",
+        "--ledger-since",
+        "${LWS_ANTHROPIC_LEDGER_SINCE:-2024-01-01}",
+      ]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"

@@ -1,0 +1,20 @@
+version: synthetic-v1
+effective_from: 2026-10-01T00:00:00Z
+currency: USD
+models:
+  - provider: openai
+    ids: [fixture-eligible]
+    source: synthetic-only
+    max_input_tokens: 200000
+    max_output_tokens: 50000
+    tiers:
+      default:
+        rates: {input: "4000", output: "10000"}
+  - provider: openai
+    ids: [fixture-standard]
+    source: synthetic-only
+    max_input_tokens: 200000
+    max_output_tokens: 50000
+    tiers:
+      default:
+        rates: {input: "2000", cache_read: "500", output: "5000"}

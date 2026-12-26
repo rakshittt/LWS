@@ -1,0 +1,183 @@
+# Local-data BYOK SaaS overlay (Compose Postgres + Redis).
+# Official managed path: Neon + Upstash via compose.saas.cloud.yaml
+#
+#   export LWS_DB_PASSWORD=... LWS_CREDENTIALS_KEY=... LWS_SESSION_SECRET=...
+#   docker compose --project-directory . -f deploy/compose/compose.yaml -f deploy/compose/compose.saas.yaml up -d --build
+#
+# Put TLS (Caddy/nginx) in front of gateway:8080 and admin:8090.
+# Optional billing profile: --profile billing
+
+services:
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+    command: ["python", "-m", "workers.writer", "--migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  writer:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      GW_REDIS_URL: redis://redis:6379/0
+    command: ["python", "-m", "workers.writer"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,sys,redis; r=redis.from_url(os.environ['GW_REDIS_URL'],socket_connect_timeout=1); sys.exit(0 if r.exists('lws:writer:healthy') else 1)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.gateway
+    environment:
+      LWS_MODE: saas
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      GW_REDIS_URL: redis://redis:6379/0
+      LWS_CREDENTIALS_KEY: ${LWS_CREDENTIALS_KEY:?Set LWS_CREDENTIALS_KEY}
+      GW_LISTEN: 0.0.0.0:8080
+      GW_PRICE_BOOK: /app/prices/v0.1.yaml
+      GW_OPENAI_URL: ${GW_OPENAI_URL:-https://api.openai.com}
+      GW_ANTHROPIC_URL: ${GW_ANTHROPIC_URL:-https://api.anthropic.com}
+    ports:
+      - "8080:8080"
+    depends_on:
+      writer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: console
+    environment:
+      LWS_MODE: saas
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      LWS_DASHBOARD_DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      LWS_ISSUES_DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      LWS_CREDENTIALS_KEY: ${LWS_CREDENTIALS_KEY:?Set LWS_CREDENTIALS_KEY}
+      LWS_SESSION_SECRET: ${LWS_SESSION_SECRET:?Set LWS_SESSION_SECRET}
+      LWS_PUBLIC_API_BASE: ${LWS_PUBLIC_API_BASE:-http://127.0.0.1:8080}
+      LWS_COOKIE_SECURE: ${LWS_COOKIE_SECURE:-auto}
+      LWS_DASHBOARD_HOSTS: ${LWS_DASHBOARD_HOSTS:-127.0.0.1,localhost}
+      LWS_ALLOW_ANY_HOST: ${LWS_ALLOW_ANY_HOST:-1}
+      LWS_MAIL_DRIVER: ${LWS_MAIL_DRIVER:-console}
+      GW_REDIS_URL: redis://redis:6379/0
+      LWS_CONSOLE_BASE: ${LWS_CONSOLE_BASE:-http://127.0.0.1:8090}
+    command: ["python", "-m", "workers.admin", "--host", "0.0.0.0", "--port", "8090"]
+    ports:
+      - "8090:8090"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/readyz', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 8s
+    restart: unless-stopped
+
+  reconcile-openai:
+    profiles: ["billing"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      LWS_OPENAI_PROJECT_ID: ${LWS_OPENAI_PROJECT_ID:-}
+      OPENAI_ADMIN_KEY: ${OPENAI_ADMIN_KEY:-}
+      LWS_RECON_LEDGER_ACCOUNT: ${LWS_OPENAI_LEDGER_ACCOUNT:-}
+      LWS_RECON_LEDGER_SINCE: ${LWS_OPENAI_LEDGER_SINCE:-}
+    command:
+      [
+        "python",
+        "-m",
+        "workers.reconciliation",
+        "openai",
+        "--ledger-account",
+        "${LWS_OPENAI_LEDGER_ACCOUNT:-default}",
+        "--ledger-since",
+        "${LWS_OPENAI_LEDGER_SINCE:-2024-01-01}",
+      ]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  reconcile-anthropic:
+    profiles: ["billing"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.python
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://lws:${LWS_DB_PASSWORD}@postgres:5432/lws
+      LWS_ANTHROPIC_WORKSPACE_ID: ${LWS_ANTHROPIC_WORKSPACE_ID:-}
+      ANTHROPIC_ADMIN_KEY: ${ANTHROPIC_ADMIN_KEY:-}
+      LWS_RECON_LEDGER_ACCOUNT: ${LWS_ANTHROPIC_LEDGER_ACCOUNT:-}
+      LWS_RECON_LEDGER_SINCE: ${LWS_ANTHROPIC_LEDGER_SINCE:-}
+    command:
+      [
+        "python",
+        "-m",
+        "workers.reconciliation",
+        "anthropic",
+        "--ledger-account",
+        "${LWS_ANTHROPIC_LEDGER_ACCOUNT:-default}",
+        "--ledger-since",
+        "${LWS_ANTHROPIC_LEDGER_SINCE:-2024-01-01}",
+      ]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: "no"

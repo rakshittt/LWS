@@ -1,0 +1,26 @@
+<section class="container page-hero integrations-hero">
+  <p class="eyebrow">Providers</p><h1>Choose your <span>model API.</span></h1>
+  <p class="lede">Use OpenAI and Anthropic directly, or connect a hosted or self-hosted endpoint that speaks OpenAI Chat Completions.</p>
+  <div class="actions"><a class="button button-white" href="/docs#compatible">Connect a provider <span class="site-icon icon-right" aria-hidden="true"></span></a><a class="button button-quiet" href="/console?view=finance">Open Finance <span class="site-icon icon-up" aria-hidden="true"></span></a></div>
+</section>
+<section class="container integrations" aria-label="Provider directory">
+  <div class="integration-toolbar">
+    <div class="directory-filters" aria-label="Integration type">
+      <button type="button" data-provider-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-provider-filter="native" aria-pressed="false">Native</button>
+      <button type="button" data-provider-filter="compatible" aria-pressed="false">Hosted chat</button>
+      <button type="button" data-provider-filter="local" aria-pressed="false">Self-hosted chat</button>
+    </div>
+    <label class="directory-search"><span class="site-icon icon-search" aria-hidden="true"></span><span class="sr-only">Find a provider</span><input id="provider-search" type="search" placeholder="Find a provider…"></label>
+  </div>
+  <p id="provider-result" class="sr-only" role="status"></p>
+  <p class="directory-empty" id="provider-empty" hidden>No providers match this search.</p>
+  <div class="integration-grid" id="provider-directory">$providers</div>
+</section>
+<section class="section container" aria-labelledby="provider-coverage">
+  <div class="section-head"><h2 id="provider-coverage">What each route includes.</h2></div>
+  <div class="provider-grid">
+    <article class="example-card"><h3><span class="site-icon icon-shield coverage-icon" aria-hidden="true"></span>Native routes</h3><p>OpenAI Chat Completions and Responses, plus Anthropic Messages. Native routes have provider-specific usage handling, bundled model rates, and daily billing imports for configured scopes.</p><a class="inline-link" href="/docs#billing">Set up billing imports <span class="site-icon icon-right" aria-hidden="true"></span></a></article>
+    <article class="example-card"><h3><span class="site-icon icon-plug coverage-icon" aria-hidden="true"></span>Compatible Chat Completions</h3><p>Named routes pass through JSON and SSE and record standard usage when the provider returns it. Add verified rates for request costs. Streaming options and model features depend on the upstream API.</p><a class="inline-link" href="/docs#compatible">Add a custom endpoint <span class="site-icon icon-right" aria-hidden="true"></span></a></article>
+  </div>
+</section>

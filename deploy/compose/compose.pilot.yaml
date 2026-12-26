@@ -1,0 +1,99 @@
+# Disposable test services only. Never attach an existing database or real secrets.
+name: lws-rehearsal
+x-worker: &worker
+  image: lws-worker:ci
+  build: {context: ../.., dockerfile: deploy/docker/Dockerfile.python, target: worker}
+  volumes: ["../../testdata/pilot:/fixture:ro"]
+x-database: &database postgresql://lws:fixture-db@pg:5432/lws
+x-token: &identity fixture-identity-proxy-token-32-characters
+networks:
+  default: {internal: true}
+
+services:
+  pg:
+    profiles: [billing-only, direct]
+    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment: {POSTGRES_USER: lws, POSTGRES_DB: lws, POSTGRES_PASSWORD: fixture-db}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lws", "-d", "lws"]
+      interval: 2s
+      retries: 20
+  migrate:
+    <<: *worker
+    profiles: [billing-only, direct]
+    depends_on: {pg: {condition: service_healthy}}
+    environment: {DATABASE_URL: *database}
+    command:
+      - python
+      - -c
+      - |
+        import os
+        from pathlib import Path
+        from workers.writer.worker import connect, migrate
+        with connect(os.environ["DATABASE_URL"]) as db:
+            migrate(db)
+            db.execute(Path("/fixture/setup.sql").read_text())
+  console:
+    image: lws-console:ci
+    build: {context: ../.., dockerfile: deploy/docker/Dockerfile.python, target: console}
+    profiles: [billing-only, direct]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    environment:
+      LWS_MODE: dev
+      LWS_DASHBOARD_DATABASE_URL: *database
+      LWS_ISSUES_DATABASE_URL: *database
+      LWS_BILLING_DATABASE_URL: *database
+      LWS_FINANCE_DATABASE_URL: *database
+      LWS_DASHBOARD_PROXY_TOKEN: *identity
+    command: [python, -m, workers.admin, --host, "0.0.0.0"]
+  identity:
+    <<: *worker
+    profiles: [billing-only, direct]
+    depends_on: [console]
+    environment: {LWS_DASHBOARD_PROXY_TOKEN: *identity}
+    command: [python, /fixture/proxy.py]
+    ports: ["127.0.0.1:18090:8089"]
+  redis:
+    profiles: [direct]
+    image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+  collector:
+    <<: *worker
+    profiles: [direct]
+    depends_on: [redis]
+    environment:
+      GW_REDIS_URL: redis://redis:6379/0
+      LWS_FEEDS_JSON: '[{"id":"fixture-feed","provider":"openai","scope_id":"proj_fixture","project_id":"rehearsal","sha256":"0160784b83d024dde78cc4d73ca22ac2280756049e1ea4e80c8b01e3d593d163"}]'
+    command:
+      - python
+      - -c
+      - |
+        import os,socket
+        os.environ["LWS_COLLECTOR_ADDR"] = socket.gethostbyname(socket.gethostname()) + ":8091"
+        os.execl("/app/bin/lws-collector", "lws-collector")
+  writer:
+    <<: *worker
+    profiles: [direct]
+    depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_started}}
+    environment: {DATABASE_URL: *database, GW_REDIS_URL: "redis://redis:6379/0"}
+    command:
+      - python
+      - -c
+      - |
+        import os,sys
+        from pathlib import Path
+        from workers.writer.worker import connect
+        with connect(os.environ["DATABASE_URL"]) as db:
+            db.execute(Path("/fixture/direct.sql").read_text())
+        os.execl(sys.executable, "python", "-m", "workers.writer", "--direct")
+  preview:
+    <<: *worker
+    profiles: [direct]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    environment: {LWS_FINANCE_DATABASE_URL: *database}
+    command: [python, -m, workers.reconciliation.corrections]
+  mock-provider:
+    <<: *worker
+    profiles: [direct]
+    volumes: ["../../testdata/kubernetes:/mock:ro"]
+    command: [python, /mock/mock_provider.py]

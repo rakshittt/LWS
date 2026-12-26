@@ -1,0 +1,78 @@
+name: Release LWS
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
+  images:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        with:
+          version: v0.28.0
+          driver-opts: image=moby/buildkit:v0.26.3@sha256:5601811fde88bb9e8a577bfe804af82bccb712e1cd07ff94663bded5e628cf75
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.6
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
+        with:
+          version: v3.19.0
+      - name: Publish digest-pinned images and signed SBOMs
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]
+          mkdir release
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          echo 'images:' > release/release-values.yaml
+          for component in gateway worker console; do
+            repository="ghcr.io/${GITHUB_REPOSITORY,,}/$component"
+            target=(--file deploy/docker/Dockerfile.python --target "$component")
+            if [[ "$component" == gateway ]]; then target=(--file deploy/docker/Dockerfile.gateway); fi
+            docker buildx build --platform linux/amd64 --push --provenance=mode=min \
+              --attest type=sbom,generator=docker.io/docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+              --metadata-file "$RUNNER_TEMP/$component.json" --tag "$repository:$GITHUB_REF_NAME" "${target[@]}" .
+            digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/$component.json")
+            image="$repository@$digest"
+            docker buildx imagetools inspect "$image" --format '{{json .SBOM.SPDX}}' > "release/$component.spdx.json"
+            jq -e '.spdxVersion | startswith("SPDX-")' "release/$component.spdx.json" > /dev/null
+            cosign sign --yes "$image"
+            cosign attest --yes --type spdxjson --predicate "release/$component.spdx.json" "$image"
+            signer=(--certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
+            cosign verify "${signer[@]}" "$image" > /dev/null
+            cosign verify-attestation "${signer[@]}" --type spdxjson "$image" > /dev/null
+            printf '  %s: "%s"\n' "$component" "$image" >> release/release-values.yaml
+          done
+          # Source archives are installed locally and have no runtime dependencies.
+          tar -czf release/lws-python.tar.gz sdks/python/lws.py sdks/python/import_records.py
+          tar -czf release/lws-typescript.tar.gz sdks/typescript/lws.ts sdks/typescript/package.json
+          cp deploy/helm/billing-only.yaml deploy/helm/direct.yaml release/
+          helm package deploy/helm/lws --version "${GITHUB_REF_NAME#v}" --app-version "${GITHUB_REF_NAME#v}" --destination release
+          for file in release/*.tgz release/*.tar.gz release/*.yaml; do
+            cosign sign-blob --yes --bundle "$file.bundle" "$file"
+            cosign verify-blob "${signer[@]}" --bundle "$file.bundle" "$file"
+          done
+          bash scripts/verify-release.sh release "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: lws-release
+          path: release/
+          if-no-files-found: error

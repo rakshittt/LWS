@@ -1,0 +1,66 @@
+{{- $name := include "lws.name" . }}
+{{- if and .Values.gateway.enabled .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}-gateway
+  {{- with .Values.monitoring.serviceMonitor.labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchLabels: {{ include "lws.selector" (dict "root" . "component" "gateway") | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 5s
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ required "set gateway.existingSecret with GW_METRICS_TOKEN" .Values.gateway.existingSecret }}
+          key: GW_METRICS_TOKEN
+{{- end }}
+{{- if and .Values.monitoring.prometheusRule.enabled (or .Values.gateway.enabled .Values.billing.openai.enabled .Values.billing.anthropic.enabled) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  {{- with .Values.monitoring.prometheusRule.labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+    - name: {{ $name }}.operations
+      rules:
+        {{- if .Values.gateway.enabled }}
+        - alert: LWSUsageEventDropped
+          expr: sum(increase(lws_gateway_delivery_dropped_total{namespace={{ .Release.Namespace | quote }},service="{{ $name }}-gateway"}[5m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "LWS observed an attempt event drop"}
+        - alert: LWSLedgerDeliveryDelayed
+          expr: max(lws_ledger_stream_oldest_seconds{namespace={{ .Release.Namespace | quote }},service="{{ $name }}-gateway"}) > 300
+          for: 2m
+          labels: {severity: warning}
+          annotations: {summary: "LWS Redis stream contains an event older than five minutes"}
+        - alert: LWSLedgerRedisUnavailable
+          expr: min(lws_ledger_stream_available{namespace={{ .Release.Namespace | quote }},service="{{ $name }}-gateway"}) == 0
+          for: 2m
+          labels: {severity: warning}
+          annotations: {summary: "LWS gateway cannot read the Redis ledger stream"}
+        - alert: LWSBudgetDependencyUnavailable
+          expr: sum(increase(lws_gateway_budget_unavailable_total{namespace={{ .Release.Namespace | quote }},service="{{ $name }}-gateway"}[5m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "LWS rejected a request because Redis or ledger health could not be confirmed"}
+        {{- end }}
+        {{- if or .Values.billing.openai.enabled .Values.billing.anthropic.enabled }}
+        - alert: LWSBillingImportFailed
+          expr: |
+            (kube_job_status_failed{namespace={{ .Release.Namespace | quote }}} > 0)
+            * on(namespace, job_name) group_left(owner_name)
+            kube_job_owner{namespace={{ .Release.Namespace | quote }},owner_kind="CronJob",owner_name=~"{{ $name }}-reconcile-(openai|anthropic)"}
+          labels: {severity: warning}
+          annotations: {summary: "An LWS billing import job failed"}
+        {{- end }}
+{{- end }}

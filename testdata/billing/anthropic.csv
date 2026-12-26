@@ -1,0 +1,2 @@
+provider,scope_id,start_utc,end_utc,currency,cost_basis,amount_usd,generated_at,data_refreshed_at
+anthropic,wrkspc_fixture,2026-11-18T00:00:00Z,2026-11-19T00:00:00Z,USD,messages_post_discount_pre_credit,1040.00,2026-11-20T01:00:00Z,2026-11-19T00:00:00Z

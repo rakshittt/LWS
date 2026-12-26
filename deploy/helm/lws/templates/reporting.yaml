@@ -1,0 +1,106 @@
+{{- if and (or .Values.reporting.enabled .Values.corrections.enabled) (ne .Values.mode "dev") }}
+{{- fail "direct reporting and historical corrections require self-hosted mode" }}
+{{- end }}
+{{- if .Values.reporting.enabled }}
+{{- if or .Values.gateway.enabled (not .Values.writer.enabled) }}
+{{- fail "direct reporting requires gateway.enabled=false and writer.enabled=true" }}
+{{- end }}
+{{- $name := include "lws.name" . }}
+{{- $selector := include "lws.selector" (dict "root" . "component" "collector") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-collector
+spec:
+  type: ClusterIP
+  selector: {{ $selector | nindent 4 }}
+  ports:
+    - {name: http, port: 8091, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-collector
+spec:
+  podSelector:
+    matchLabels: {{ $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              lws.local/report-to: {{ .Release.Name | quote }}
+      ports:
+        - {port: 8091, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{ $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{ $selector | nindent 8 }}
+    spec:
+      {{- include "lws.podSecurity" . | nindent 6 }}
+      containers:
+        - name: collector
+          image: {{ include "lws.image" (dict "root" . "component" "worker") }}
+          {{- include "lws.containerSecurity" . | nindent 10 }}
+          command: ["/app/bin/lws-collector"]
+          ports:
+            - {name: http, containerPort: 8091}
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef: {fieldPath: status.podIP}
+            - {name: LWS_COLLECTOR_ADDR, value: "$(POD_IP):8091"}
+            {{- range $key := list "LWS_FEEDS_JSON" "GW_REDIS_URL" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "set reporting.existingSecret" $.Values.reporting.existingSecret }}
+                  key: {{ $key }}
+            {{- end }}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+          resources: {{ toYaml .Values.reporting.resources | nindent 12 }}
+{{- end }}
+{{- if .Values.corrections.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "lws.name" . }}-preview
+spec:
+  schedule: {{ .Values.corrections.schedule | quote }}
+  timeZone: Etc/UTC
+  suspend: {{ .Values.corrections.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          {{- include "lws.podSecurity" . | nindent 10 }}
+          restartPolicy: Never
+          containers:
+            - name: preview
+              image: {{ include "lws.image" (dict "root" . "component" "worker") }}
+              {{- include "lws.containerSecurity" . | nindent 14 }}
+              command: [python, -m, workers.reconciliation.corrections]
+              env:
+                - name: LWS_FINANCE_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "set corrections.existingSecret" .Values.corrections.existingSecret }}
+                      key: LWS_FINANCE_DATABASE_URL
+              resources: {{ toYaml .Values.writer.resources | nindent 16 }}
+{{- end }}

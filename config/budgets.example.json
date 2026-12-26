@@ -1,0 +1,23 @@
+[
+  {
+    "id": "local-key-month",
+    "project_id": "local",
+    "scope": "key",
+    "value": "local",
+    "window": "utc_month",
+    "soft_nano_usd": 2500000000,
+    "hard_nano_usd": 5000000000,
+    "fail_closed": false
+  },
+  {
+    "id": "local-run",
+    "project_id": "local",
+    "scope": "run",
+    "value": "*",
+    "window": "run",
+    "max_concurrent": 2,
+    "max_repeated_prompt": 3,
+    "hard_nano_usd": 2000000000,
+    "fail_closed": false
+  }
+]

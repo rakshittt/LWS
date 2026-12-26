@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="$description">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:type" content="website">
+  <title>$title</title>
+  <link rel="preload" href="/assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tokens.css?v=1">
+  <link rel="stylesheet" href="/assets/site.css?v=9">
+  <script defer src="/assets/site.js?v=3"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="site-brand" href="/" aria-label="LWS home"><span class="site-mark" aria-hidden="true"></span><span>LWS<span class="wordmark-muted"> Gateway</span></span></a>
+      <nav class="header-nav" aria-label="Main">$navigation</nav>
+      <div class="header-actions">
+        $header_actions
+        <details class="mobile-nav">
+          <summary aria-label="Menu"><span aria-hidden="true"></span></summary>
+          <nav aria-label="Mobile">$navigation$mobile_extra</nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main">$content</main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-main">
+        <div><a class="site-brand" href="/" aria-label="LWS home"><span class="site-mark" aria-hidden="true"></span><span>LWS<span class="wordmark-muted"> Gateway</span></span></a>
+        <p>Self-hosted AI cost accounting and budgets.</p></div>
+        <nav aria-label="Footer product"><h2>Product</h2><a href="/product">Overview</a><a href="/providers">Providers</a><a href="/security">Security</a><a href="/changelog">Changelog</a></nav>
+        <nav aria-label="Footer resources"><h2>Resources</h2><a href="/docs">Documentation</a><a href="/docs#cloud">Cloud BYOK</a><a href="/console?view=finance">Finance console</a></nav>
+        <nav aria-label="Footer account"><h2>Account</h2><a href="/signup">Sign up</a><a href="/login">Sign in</a><a href="/onboarding">Onboarding</a></nav>
+      </div>
+      <div class="footer-bottom"><span>LWS Gateway</span><span>v0.1</span></div>
+    </div>
+  </footer>
+</body>
+</html>

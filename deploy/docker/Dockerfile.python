@@ -1,0 +1,44 @@
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS reporting
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+ENV CGO_ENABLED=0
+RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/lws-replay ./cmd/replay \
+    && go build -mod=readonly -trimpath -buildvcs=false -o /out/lws-collector ./cmd/collector
+
+FROM ghcr.io/astral-sh/uv:0.11.12@sha256:3a59a3cdd5f7c217faa36e32dbc7fddbb0412889c2a0a5229f6d790e5a019dd7 AS uv
+
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS runtime
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+
+FROM runtime AS worker-deps
+COPY --from=uv /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-managed-python --no-dev
+
+FROM worker-deps AS console-deps
+RUN uv sync --locked --no-managed-python --extra admin --no-dev
+
+FROM runtime AS worker
+COPY --from=reporting /out/ /app/bin/
+ENV LWS_REPLAY_BIN=/app/bin/lws-replay
+COPY --from=worker-deps /app/.venv /app/.venv
+COPY lws ./lws
+COPY workers ./workers
+COPY db ./db
+COPY prices ./prices
+USER 65532:65532
+CMD ["python", "-m", "workers.writer"]
+
+FROM runtime AS console
+COPY --from=console-deps /app/.venv /app/.venv
+COPY lws ./lws
+COPY workers ./workers
+COPY db ./db
+COPY prices ./prices
+EXPOSE 8090
+USER 65532:65532
+CMD ["python", "-m", "workers.admin"]

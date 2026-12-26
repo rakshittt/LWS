@@ -1,0 +1,17 @@
+<section class="container page-hero">
+  <p class="eyebrow">Security</p><h1>Your keys.<br><span>Your spend.</span></h1>
+  <p class="lede">LWS Cloud is BYOK: you paste OpenAI or Anthropic keys; LWS never resells tokens. Prompts transit the gateway to the provider; the ledger stores metadata and usage, not prompt bodies.</p>
+  <div class="actions"><a class="button button-white" href="/docs#cloud">Cloud BYOK setup <span class="site-icon icon-right" aria-hidden="true"></span></a></div>
+</section>
+<section class="container feature-detail">
+  <div><p class="eyebrow">Data flow</p><h2>Meter without holding model inventory.</h2><p>Apps authenticate with an LWS API key. The gateway decrypts that project’s provider secret in process memory, forwards the request, and records priced usage. A separate worker writes allowlisted metadata from Redis Streams to Postgres.</p><p>You can also self-host the same stack. Pseudonymize attribution tags with a deployment-specific HMAC key when needed.</p></div>
+  <div class="example-card"><h3>Where data goes</h3><dl><div><dt>Inference traffic</dt><dd>Customer’s provider (BYOK)</dd></div><div><dt>Budget counters and event queue</dt><dd>Redis</dd></div><div><dt>Recorded usage and billing totals</dt><dd>Postgres</dd></div><div><dt>Console</dt><dd>Session-scoped project view</dd></div></dl></div>
+</section>
+<section class="container feature-detail">
+  <div><p class="eyebrow">Credentials</p><h2>Encrypt BYOK at rest.</h2><p>Provider secrets are stored as AES-GCM ciphertext under <code>LWS_CREDENTIALS_KEY</code>. LWS API keys are stored as SHA-256 digests only. Decrypt happens in the gateway for the duration of a request. TLS and HSTS belong on your reverse proxy.</p><p>Billing admin keys stay with the import worker when you enable reconciliation. Prefer separate DB roles for writer vs report in production.</p></div>
+  <div class="example-card"><h3>Separate access</h3><ul class="plain-list"><li><strong>Gateway</strong> · Decrypts BYOK / optional env fallback in dev</li><li><strong>Control plane</strong> · Session auth, vault UI, key minting</li><li><strong>Billing worker</strong> · Provider admin credentials (optional)</li></ul></div>
+</section>
+<section class="container feature-detail">
+  <div><p class="eyebrow">Failure behavior</p><h2>Choose when to stop traffic.</h2><p>The gateway uses fail-open admission by default. Set <code>fail_closed</code> for a budget when its limits must hold during a dependency outage.</p><p>If a billing refresh fails, the console preserves the last successful totals and shows their import time and refresh status.</p></div>
+  <div class="example-card"><h3>Operator controls</h3><ul class="plain-list"><li>Set limits per budget policy.</li><li>Review import failures and stale data.</li><li>Keep the console bound to loopback for local use.</li></ul></div>
+</section>

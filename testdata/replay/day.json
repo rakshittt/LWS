@@ -1,0 +1,23 @@
+{
+  "provider": "openai", "scope_id": "proj_synthetic", "day_utc": "2026-10-03",
+  "bill_pico_usd": 1000000000000000, "price_version": "synthetic-v1",
+  "price_sha256": "29a7bff880efeb1a11f8288981c1a0d787e16c53c113b61a26b4feae23660c2b",
+  "attempts": [
+    {
+      "attempt_id": "first", "started_at": "2026-10-03T00:00:00Z", "customer": "acct-a",
+      "served_model": "fixture-eligible", "service_tier": "default",
+      "usage": {"input_tokens": 100000, "output_tokens": 0}, "cost_pico_usd": 400000000000000
+    },
+    {
+      "attempt_id": "second", "started_at": "2026-10-03T10:00:00Z", "customer": "acct-b",
+      "served_model": "fixture-standard", "service_tier": "default",
+      "usage": {"input_tokens": 200000, "cached_read_tokens": 100000, "output_tokens": 40000, "reasoning_tokens": 30000},
+      "cost_pico_usd": 450000000000000
+    },
+    {
+      "attempt_id": "third", "started_at": "2026-10-03T23:59:59Z",
+      "served_model": "fixture-standard", "service_tier": "default",
+      "usage": {"input_tokens": 50000, "output_tokens": 0}, "cost_pico_usd": 100000000000000
+    }
+  ]
+}

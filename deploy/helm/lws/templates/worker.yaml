@@ -1,0 +1,39 @@
+{{- if .Values.writer.enabled }}
+{{- $selector := include "lws.selector" (dict "root" . "component" "writer") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "lws.name" . }}-writer
+spec:
+  replicas: {{ .Values.writer.replicas }}
+  selector:
+    matchLabels: {{ $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{ $selector | nindent 8 }}
+    spec:
+      {{- include "lws.podSecurity" . | nindent 6 }}
+      containers:
+        - name: writer
+          image: {{ include "lws.image" (dict "root" . "component" "worker") }}
+          {{- include "lws.containerSecurity" . | nindent 10 }}
+          command: [python, -m, workers.writer]
+          {{- if .Values.reporting.enabled }}
+          args: ["--direct"]
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ required "set writer.existingSecret" .Values.writer.existingSecret }}
+          env:
+            - {name: LWS_WRITER_READY_FILE, value: /run/lws/writer.ready}
+          readinessProbe:
+            exec:
+              command: [python, -m, workers.writer, --check-ready]
+            periodSeconds: 3
+            timeoutSeconds: 2
+          resources: {{ toYaml .Values.writer.resources | nindent 12 }}
+          volumeMounts:
+            - {name: run, mountPath: /run/lws}
+      volumes:
+        - {name: run, emptyDir: {}}
+{{- end }}

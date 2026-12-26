@@ -1,0 +1,4 @@
+mode: dev
+gateway: {enabled: false}
+writer: {enabled: false}
+reporting: {enabled: false}

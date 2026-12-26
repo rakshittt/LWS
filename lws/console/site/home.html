@@ -1,0 +1,114 @@
+<section class="hero container">
+  <div class="hero-copy">
+    <a class="product-note" href="/changelog"><span class="quiet-dot" aria-hidden="true"></span> What’s in LWS v0.1 <span class="site-icon icon-up" aria-hidden="true"></span></a>
+    <h1>Personal finance<br><span>for LLM costs.</span></h1>
+    <p class="lede">Start with your OpenAI project or Anthropic workspace bill. Connect call records to see what each customer and feature costs.</p>
+    <div class="actions">
+      <a class="button button-white" href="$primary_href">$primary_label <span class="site-icon icon-up" aria-hidden="true"></span></a>
+      <a class="button button-quiet" href="$secondary_href">$secondary_label <span class="site-icon icon-right" aria-hidden="true"></span></a>
+    </div>
+  </div>
+  <div class="hero-media">
+    <img src="/assets/volcanic-river.jpg" alt="" width="1672" height="941" fetchpriority="high">
+    $workspace_preview
+  </div>
+  <div class="compatibility">
+    <span class="compatibility-label">Model providers</span><div class="provider-strip">$provider_strip</div>
+    <a class="provider-all" href="/providers">All integrations <span class="site-icon icon-right" aria-hidden="true"></span></a>
+  </div>
+</section>
+
+<section class="section container story-section" aria-labelledby="problem-heading">
+  <div class="section-head">
+    <p class="eyebrow">The problem</p>
+    <h2 id="problem-heading">You know the bill.<br><span>Not where it went.</span></h2>
+    <p>Provider invoices lump model usage together. Without a ledger on your product surfaces, you cannot tell which feature, modality, or agent run is driving spend—or what to cut first.</p>
+  </div>
+  <ul class="pain-list">
+    <li>
+      <strong>Unattributed traffic</strong>
+      <span>Calls without <code>X-Gw-Feature</code> or customer tags land in a black box—owners cannot optimize what they cannot assign.</span>
+    </li>
+    <li>
+      <strong>Mixed modalities</strong>
+      <span>Text, voice, image, and video burn money differently. Treating them as one chat line hides the real drivers.</span>
+    </li>
+    <li>
+      <strong>Runaway agents</strong>
+      <span>Multi-step runs can spike spend across a session. Without run IDs and budgets, you find out after the invoice.</span>
+    </li>
+  </ul>
+</section>
+
+<section class="section container story-section" aria-labelledby="impact-heading">
+  <div class="section-head">
+    <p class="eyebrow">Your LWS workspace</p>
+    <h2 id="impact-heading">Start with the bill.</h2>
+    <p>Compare daily costs from your billing sources. Where call records are available, inspect the amount assigned to each customer and the amount still unattributed.</p>
+  </div>
+  <div class="actions story-actions">
+    <a class="button button-white" href="/console?view=sources">Connect billing <span class="site-icon icon-up" aria-hidden="true"></span></a>
+    <a class="button button-quiet" href="/docs#finance">Tagging guide <span class="site-icon icon-right" aria-hidden="true"></span></a>
+  </div>
+</section>
+
+<section class="section container story-section" aria-labelledby="how-heading">
+  <div class="section-head">
+    <p class="eyebrow">How it works</p>
+    <h2 id="how-heading">Keep your provider client.<br><span>Follow the spend.</span></h2>
+    <p>Self-hosted LWS can start with the bill alone. Add call metadata when you want to see costs by customer and feature.</p>
+  </div>
+  <ol class="steps-row">
+    <li>
+      <span class="step-index" aria-hidden="true">1</span>
+      <strong>Connect billing</strong>
+      <span>Select API sync or a local CSV for one project or workspace.</span>
+    </li>
+    <li>
+      <span class="step-index" aria-hidden="true">2</span>
+      <strong>Add call records if needed</strong>
+      <span>Send usage and opaque customer and feature IDs through the local collector. Your app keeps its provider keys.</span>
+    </li>
+    <li>
+      <span class="step-index" aria-hidden="true">3</span>
+      <strong>Review spend</strong>
+      <span>Compare provider totals with recorded calls and investigate any unexplained difference.</span>
+    </li>
+  </ol>
+  <div class="actions story-actions">
+    <a class="inline-link" href="/docs#finance">Read the Finance tagging guide <span class="site-icon icon-right" aria-hidden="true"></span></a>
+  </div>
+</section>
+
+<section class="section container" aria-labelledby="control-heading">
+  <div class="section-head"><h2 id="control-heading">Capabilities after the ledger.<br><span>Control what happens next.</span></h2><p>Once traffic is attributed, use Finance, budgets, and reconciliation as the operating layer—not the first explanation of the product.</p></div>
+  <div class="feature-grid">
+    <article class="feature-card">
+      <div class="feature-copy"><h3>Finance home for model spend</h3><p>Feature mix, use-case breakdown, and input vs output vs cache vs reasoning—with drill-down into Calls.</p><a href="/console?view=finance">Review spend <span class="site-icon icon-right" aria-hidden="true"></span></a></div>
+    </article>
+    <article class="feature-card">
+      <div class="feature-copy"><h3>Put a ceiling on runaway agents</h3><p>Reserve spend before forwarding. Set hard limits, cap concurrent calls, and catch repeated prompts within a run.</p><a href="/product#budgets">See guardrails <span class="site-icon icon-right" aria-hidden="true"></span></a></div>
+    </article>
+    <article class="feature-card">
+      <div class="feature-copy"><h3>Explain the gap</h3><p>Compare a ready UTC day to provider billing and inspect evidence such as missing usage or a provider discount.</p><a href="/product#reconciliation">See reconciliation <span class="site-icon icon-right" aria-hidden="true"></span></a></div>
+    </article>
+  </div>
+</section>
+
+<section class="section container" aria-labelledby="onboarding-heading">
+  <div class="feature-band">
+    <div><p class="eyebrow">Read-only onboarding</p><h2 id="onboarding-heading">Start with your bill.</h2><p>Import an OpenAI project or Anthropic workspace into Postgres. Explore the daily report before you route any inference traffic through LWS.</p><a class="button button-white" href="/docs#billing">Set up billing imports <span class="site-icon icon-right" aria-hidden="true"></span></a></div>
+    <div class="flow-card" aria-label="Read-only billing flow"><div><span class="flow-icon"><span class="site-icon icon-database" aria-hidden="true"></span></span><span><strong>Provider billing</strong><small>OpenAI project or Anthropic workspace</small></span></div><div><span class="flow-icon"><span class="site-icon icon-layers" aria-hidden="true"></span></span><span><strong>Daily import</strong><small>Scoped USD totals and freshness</small></span></div><div><span class="flow-icon"><span class="site-icon icon-cpu" aria-hidden="true"></span></span><span><strong>Local console</strong><small>Provider-only spend view</small></span></div></div>
+  </div>
+</section>
+
+<section class="section container faq-section" aria-labelledby="faq-heading">
+  <div class="section-head"><h2 id="faq-heading">Questions, answered.</h2></div>
+  <div class="faq">
+    <details><summary>Can I try LWS without changing how I call providers?</summary><p>Yes. Run a read-only billing import for a dedicated OpenAI project or Anthropic workspace.</p></details>
+    <details><summary>What endpoints does the gateway support?</summary><p>OpenAI Chat Completions and Responses, Anthropic Messages, and named routes for OpenAI-compatible Chat Completions. The supported create endpoints pass through streaming responses. <a href="/providers">See provider coverage.</a></p></details>
+    <details><summary>How are request costs calculated?</summary><p>LWS uses provider-reported usage and a versioned price table. Rows with missing usage or an unsupported rate stay unpriced and visible in the ledger.</p></details>
+    <details><summary>Where do my prompts and credentials go?</summary><p>With passive reporting your application calls the provider directly. The local collector accepts usage metadata. If you enable the optional gateway, it forwards inference payloads to the provider. <a href="/security">Read the security model.</a></p></details>
+  </div>
+</section>
+<section class="final-cta container"><h2>See a call’s cost in minutes.</h2><p>Connect billing first. Add request metadata when you want to investigate individual charges.</p><div class="actions"><a class="button button-white" href="$primary_href">$primary_label <span class="site-icon icon-up" aria-hidden="true"></span></a><a class="button button-quiet" href="$secondary_href">$secondary_label <span class="site-icon icon-right" aria-hidden="true"></span></a></div></section>

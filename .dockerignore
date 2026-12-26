@@ -1,0 +1,12 @@
+.venv
+.git
+.local
+.env*
+.neon
+node_modules
+**/__pycache__
+**/*.pyc
+.agent-transcripts
+.cursor
+*.md
+!README.md

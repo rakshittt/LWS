@@ -1,0 +1,103 @@
+@font-face {
+  font-family: Geist;
+  src: url("/assets/fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/assets/fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #f5f5f5;
+  --canvas-soft: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #f0efed;
+  --canvas-deep: #0c0a09;
+  --surface-dark: #0c0a09;
+  --surface-dark-elevated: #1c1917;
+
+  --ink: #0c0a09;
+  --body: #4e4e4e;
+  --body-strong: #292524;
+  --muted: #777169;
+  --muted-soft: #a8a29e;
+  --on-primary: #ffffff;
+  --on-dark: #ffffff;
+  --on-dark-soft: #a8a29e;
+
+  --hairline: #e7e5e4;
+  --hairline-soft: #f0efed;
+  --hairline-strong: #d6d3d1;
+
+  --primary: #292524;
+  --primary-active: #0c0a09;
+
+  --orb-mint: #a7e5d3;
+  --orb-peach: #f4c5a8;
+  --orb-lavender: #c8b8e0;
+  --orb-sky: #a8c8e8;
+  --orb-rose: #e8b8c4;
+
+  --teal: #106d62;
+  --teal-bg: #e0f3ee;
+  --amber: #8c481d;
+  --amber-bg: #fff0e3;
+  --red: #a63e53;
+  --red-bg: #ffebef;
+  --semantic-error: #dc2626;
+  --semantic-success: #16a34a;
+
+  --accent: var(--primary);
+  --accent-strong: var(--primary-active);
+  --accent-bg: #f0efed;
+  --accent-line: #d6d3d1;
+
+  --shadow: 0 18px 56px #2925241a;
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 9999px;
+
+  --font: Geist, ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --content: 1112px;
+  --logo-filter: none;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0c0a09;
+  --canvas-soft: #121110;
+  --surface: #1c1917;
+  --surface-raised: #292524;
+  --ink: #fafaf9;
+  --body: #d6d3d1;
+  --body-strong: #f5f5f4;
+  --muted: #a8a29e;
+  --muted-soft: #78716c;
+  --on-primary: #0c0a09;
+  --on-dark: #fafaf9;
+  --on-dark-soft: #a8a29e;
+  --hairline: #292524;
+  --hairline-soft: #1c1917;
+  --hairline-strong: #44403c;
+  --primary: #f5f5f4;
+  --primary-active: #ffffff;
+  --teal: #5eead4;
+  --teal-bg: #134e4a;
+  --amber: #fdba74;
+  --amber-bg: #7c2d12;
+  --red: #fda4af;
+  --red-bg: #881337;
+  --accent: var(--primary);
+  --accent-strong: var(--primary-active);
+  --accent-bg: #292524;
+  --accent-line: #44403c;
+  --shadow: 0 18px 56px #00000080;
+  --logo-filter: invert(1);
+}

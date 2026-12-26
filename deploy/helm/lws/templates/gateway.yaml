@@ -1,0 +1,99 @@
+{{- if .Values.gateway.enabled }}
+{{- $name := include "lws.name" . }}
+{{- $selector := include "lws.selector" (dict "root" . "component" "gateway") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-gateway
+data:
+  budgets.json: {{ .Values.gateway.budgets | toJson | quote }}
+  providers.json: {{ .Values.gateway.compatibleRoutes | toJson | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-gateway
+  labels: {{ $selector | nindent 4 }}
+spec:
+  selector: {{ $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-gateway-peers
+spec:
+  clusterIP: None
+  selector: {{ $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}-gateway
+spec:
+  serviceName: {{ $name }}-gateway-peers
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels: {{ $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{ $selector | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s:%s" (.Values.gateway.budgets | toJson) (.Values.gateway.compatibleRoutes | toJson) | sha256sum }}
+    spec:
+      {{- include "lws.podSecurity" . | nindent 6 }}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: gateway
+          image: {{ include "lws.image" (dict "root" . "component" "gateway") }}
+          {{- include "lws.containerSecurity" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: {{ required "set gateway.existingSecret" .Values.gateway.existingSecret }}
+          env:
+            - {name: LWS_MODE, value: {{ .Values.mode | default "dev" | quote }}}
+            - {name: GW_LISTEN, value: "0.0.0.0:8080"}
+            - {name: GW_SPOOL_DIR, value: /var/lib/lws/spool}
+            - {name: GW_BUDGETS_FILE, value: /etc/lws/budgets.json}
+            - {name: GW_COMPAT_ROUTES_FILE, value: /etc/lws/providers.json}
+            - {name: GW_OPENAI_ACCOUNT, value: {{ .Values.gateway.openaiAccount | quote }}}
+            - {name: GW_ANTHROPIC_ACCOUNT, value: {{ .Values.gateway.anthropicAccount | quote }}}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 5
+          resources: {{ toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/lws, readOnly: true}
+            - {name: spool, mountPath: /var/lib/lws/spool}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}-gateway}
+        {{- if not .Values.gateway.spool.persistent }}
+        - {name: spool, emptyDir: {}}
+        {{- end }}
+  {{- if .Values.gateway.spool.persistent }}
+  volumeClaimTemplates:
+    - metadata: {name: spool}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.gateway.spool.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.gateway.spool.size | quote }}
+  {{- end }}
+{{- end }}

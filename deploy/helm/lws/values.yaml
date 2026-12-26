@@ -1,0 +1,89 @@
+# Set each deployed component to a signed registry reference with @sha256.
+images:
+  gateway: ""
+  worker: ""
+  console: ""
+imagePullSecrets: []
+development:
+  allowUnpinnedImages: false
+nodeSelector:
+  kubernetes.io/arch: amd64
+
+# mode: saas enables BYOK control-plane auth; mode: dev keeps identity-proxy enterprise console.
+mode: dev
+
+gateway:
+  enabled: true
+  replicas: 1
+  existingSecret: "" # saas: Neon DATABASE_URL, Upstash GW_REDIS_URL (rediss://), LWS_CREDENTIALS_KEY; dev: GW_API_KEY/GW_KEYS_JSON, provider keys, GW_REDIS_URL
+  openaiAccount: default
+  anthropicAccount: default
+  budgets: []
+  compatibleRoutes: []
+  spool:
+    persistent: true
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+writer:
+  enabled: true
+  replicas: 1
+  existingSecret: "" # DATABASE_URL and GW_REDIS_URL
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+console:
+  enabled: true
+  replicas: 1
+  existingSecret: "" # saas: Neon DATABASE_URL, Upstash GW_REDIS_URL, LWS_CREDENTIALS_KEY, LWS_SESSION_SECRET; dev: LWS_DASHBOARD_* + proxy token
+  allowedHosts: []
+  publicApiBase: ""
+  cookieSecure: auto
+  mailDriver: console
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+migration:
+  enabled: true
+  existingSecret: "" # Neon direct URL as DATABASE_URL (or set LWS_MIGRATE_DATABASE_URL in the secret)
+
+billing:
+  openai:
+    enabled: false
+    suspend: false
+    schedule: "20 5 * * *"
+    existingSecret: "" # DATABASE_URL, LWS_OPENAI_PROJECT_ID and OPENAI_ADMIN_KEY
+    ledgerAccount: ""
+    ledgerSince: ""
+  anthropic:
+    enabled: false
+    suspend: false
+    schedule: "40 5 * * *"
+    existingSecret: "" # DATABASE_URL, LWS_ANTHROPIC_WORKSPACE_ID and ANTHROPIC_ADMIN_KEY
+    ledgerAccount: ""
+    ledgerSince: ""
+
+reporting:
+  enabled: false
+  existingSecret: "" # LWS_FEEDS_JSON and GW_REDIS_URL only
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+corrections:
+  enabled: false
+  schedule: "* * * * *"
+  suspend: false
+  existingSecret: "" # LWS_FINANCE_DATABASE_URL only
+
+monitoring:
+  serviceMonitor:
+    enabled: false
+    labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}

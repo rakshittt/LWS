@@ -1,0 +1,60 @@
+{{- if .Values.console.enabled }}
+{{- $name := include "lws.name" . }}
+{{- $selector := include "lws.selector" (dict "root" . "component" "console") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-console
+spec:
+  selector: {{ $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-console
+spec:
+  replicas: {{ .Values.console.replicas }}
+  selector:
+    matchLabels: {{ $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{ $selector | nindent 8 }}
+    spec:
+      {{- include "lws.podSecurity" . | nindent 6 }}
+      containers:
+        - name: console
+          image: {{ include "lws.image" (dict "root" . "component" "console") }}
+          {{- include "lws.containerSecurity" . | nindent 10 }}
+          command: [python, -m, workers.admin, --host, "0.0.0.0"]
+          ports:
+            - {name: http, containerPort: 8090}
+          envFrom:
+            - secretRef:
+                name: {{ required "set console.existingSecret" .Values.console.existingSecret }}
+          env:
+            - {name: LWS_MODE, value: {{ .Values.mode | default "dev" | quote }}}
+            - {name: LWS_DASHBOARD_HOSTS, value: {{ join "," .Values.console.allowedHosts | quote }}}
+            {{- if .Values.console.publicApiBase }}
+            - {name: LWS_PUBLIC_API_BASE, value: {{ .Values.console.publicApiBase | quote }}}
+            {{- end }}
+            - {name: LWS_COOKIE_SECURE, value: {{ .Values.console.cookieSecure | default "auto" | quote }}}
+            - {name: LWS_MAIL_DRIVER, value: {{ .Values.console.mailDriver | default "console" | quote }}}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            initialDelaySeconds: 8
+          resources: {{ toYaml .Values.console.resources | nindent 12 }}
+{{- end }}
