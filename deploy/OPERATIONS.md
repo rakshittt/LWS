@@ -151,12 +151,12 @@ this setup with customer data. It uses an internal network and an ephemeral
 database. The Compose project is separate from normal development.
 
 ```sh
-docker compose --project-directory . --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct up --build -d
-docker compose --project-directory . --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct exec -T identity python /fixture/check.py direct
+docker compose --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct up --build -d
+docker compose --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct exec -T identity python /fixture/check.py direct
 ```
 
 Open `http://127.0.0.1:18090/console` locally. Tear down the disposable
-project with `docker compose --project-directory . --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct down`.
+project with `docker compose --env-file /dev/null -f deploy/compose/compose.pilot.yaml --profile direct down`.
 To repeat the import-only rehearsal, substitute `billing-only` in both the
 profile argument and the check command and start with a fresh project.
 CI runs both profiles with unpublished images and exercises upgrades through
