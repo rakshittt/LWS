@@ -188,6 +188,11 @@ the Kubernetes Services in the disposable Kind cluster.
 
 1. Record current image digests and Helm revision. Take a Postgres backup and
    verify its restore in a separate database. Retain the gateway spool claims.
+   The gateway now buffers attempts in `/var/lib/lws/spool/private` with mode
+   `0700`. When switching between this chart and one that used the volume root,
+   pause traffic and let each old gateway drain its spool before changing paths.
+   If any `attempt-*.json` files remain, recover them with the original gateway
+   before proceeding. The new path does not replay files from the old path.
 2. Before a schema upgrade, suspend existing billing jobs and let active imports
    finish. Set `billing.openai.suspend` or `billing.anthropic.suspend` in the
    upgrade values for each enabled job.

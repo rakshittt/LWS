@@ -83,6 +83,8 @@ kube create secret generic ci-migrate --from-literal="DATABASE_URL=$database"
 
 deploy() { helm upgrade --install lws "$chart" -f "$values" --kube-context "$context" --namespace "$namespace" --wait --timeout 5m; }
 deploy
+# Linux can inherit the setgid bit from an fsGroup volume. Check the access bits.
+kube exec lws-gateway-0 -- sh -ec 'case "$(stat -c %a "$GW_SPOOL_DIR")" in 700|2700) ;; *) exit 1 ;; esac'
 kube port-forward svc/lws-gateway 18080:8080 > "$scratch/forward.log" 2>&1 &
 port_forward_pid=$!
 curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:18080/readyz

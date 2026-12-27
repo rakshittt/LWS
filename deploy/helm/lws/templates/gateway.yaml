@@ -63,7 +63,8 @@ spec:
           env:
             - {name: LWS_MODE, value: {{ .Values.mode | default "dev" | quote }}}
             - {name: GW_LISTEN, value: "0.0.0.0:8080"}
-            - {name: GW_SPOOL_DIR, value: /var/lib/lws/spool}
+            # The fsGroup can write the mount root. The gateway creates its own 0700 directory.
+            - {name: GW_SPOOL_DIR, value: /var/lib/lws/spool/private}
             - {name: GW_BUDGETS_FILE, value: /etc/lws/budgets.json}
             - {name: GW_COMPAT_ROUTES_FILE, value: /etc/lws/providers.json}
             - {name: GW_OPENAI_ACCOUNT, value: {{ .Values.gateway.openaiAccount | quote }}}
