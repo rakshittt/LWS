@@ -18,7 +18,8 @@ class LocalIdentity(BaseHTTPRequestHandler):
         }}
         headers.update({"Host": "localhost", "X-Lws-Subject": "test-admin",
                         "X-Lws-Proxy-Token": os.environ["LWS_DASHBOARD_PROXY_TOKEN"]})
-        upstream = HTTPConnection(os.environ.get("FIXTURE_CONSOLE", "console"), int(os.getenv("CONSOLE_PORT", 8090)), timeout=10)
+        upstream = HTTPConnection(os.environ.get("FIXTURE_CONSOLE", "console"),
+                                  int(os.getenv("FIXTURE_CONSOLE_PORT", 8090)), timeout=10)
         try:
             upstream.request(self.command, self.path, self.rfile.read(size), headers)
             reply = upstream.getresponse()
@@ -39,5 +40,6 @@ class LocalIdentity(BaseHTTPRequestHandler):
         pass
 
 
-bind = ("127.0.0.1", int(os.environ["IDENTITY_PORT"])) if "IDENTITY_PORT" in os.environ else ("0.0.0.0", 8089)
+port = os.getenv("FIXTURE_IDENTITY_PORT")
+bind = ("127.0.0.1", int(port)) if port else ("0.0.0.0", 8089)
 ThreadingHTTPServer(bind, LocalIdentity).serve_forever()

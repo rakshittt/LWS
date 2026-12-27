@@ -15,9 +15,10 @@ cluster = len(sys.argv) > 2 and sys.argv[2] == "kind"
 
 
 def request(host, port, path, payload=None, token=None):
-    if "IDENTITY_PORT" in os.environ:
-        key = {"mock-provider": "MOCK_PORT", "identity": "IDENTITY_PORT", "collector": "COLLECTOR_PORT"}[host]
-        host, port = "127.0.0.1", int(os.environ[key])
+    # Kubernetes can inject IDENTITY_PORT as a tcp:// URL for the identity service.
+    if not cluster and "FIXTURE_IDENTITY_PORT" in os.environ:
+        service = {"mock-provider": "MOCK", "identity": "IDENTITY", "collector": "COLLECTOR"}[host]
+        host, port = "127.0.0.1", int(os.environ[f"FIXTURE_{service}_PORT"])
     connection = HTTPConnection(host, port, timeout=5)
     headers = {"Host": "localhost", "Content-Type": "application/json"}
     if token:

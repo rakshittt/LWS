@@ -20,4 +20,6 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer(("127.0.0.1", int(os.environ["MOCK_PORT"])) if "MOCK_PORT" in os.environ else ("0.0.0.0", 8000), Handler).serve_forever()
+port = os.getenv("FIXTURE_MOCK_PORT")
+bind = ("127.0.0.1", int(port)) if port else ("0.0.0.0", 8000)
+HTTPServer(bind, Handler).serve_forever()

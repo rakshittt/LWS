@@ -115,7 +115,8 @@ def rehearse(case):
         case.wait_for(ready)
 
     def check(mode):
-        subprocess.run([sys.executable, "testdata/pilot/check.py", mode], cwd=ROOT, env=ports,
+        fixture_ports = {f"FIXTURE_{key}": value for key, value in ports.items()}
+        subprocess.run([sys.executable, "testdata/pilot/check.py", mode], cwd=ROOT, env=fixture_ports,
                        timeout=35, check=True)
 
     db = case.enterContext(connect(case.dsn))
@@ -124,7 +125,8 @@ def rehearse(case):
     start([sys.executable, "-m", "lws.console", "--port", ports["CONSOLE_PORT"]],
           LWS_DASHBOARD_PROXY_TOKEN=token, LWS_DASHBOARD_DATABASE_URL=case.dsn, LWS_BILLING_DATABASE_URL=case.dsn, LWS_MODE="dev")
     start([sys.executable, "testdata/pilot/proxy.py"], FIXTURE_CONSOLE="127.0.0.1",
-          CONSOLE_PORT=ports["CONSOLE_PORT"], IDENTITY_PORT=ports["IDENTITY_PORT"], LWS_DASHBOARD_PROXY_TOKEN=token)
+          FIXTURE_CONSOLE_PORT=ports["CONSOLE_PORT"], FIXTURE_IDENTITY_PORT=ports["IDENTITY_PORT"],
+          LWS_DASHBOARD_PROXY_TOKEN=token)
     wait(ports["CONSOLE_PORT"])
     wait(ports["IDENTITY_PORT"])
     check("billing-only")
@@ -141,7 +143,7 @@ def rehearse(case):
     assert json.loads(feeds)[0]["id"] == "fixture-feed"
     collector = start([ROOT / ".local/bin/lws-collector"], LWS_FEEDS_JSON=feeds, GW_REDIS_URL=redis,
                       LWS_COLLECTOR_ADDR="127.0.0.1:" + ports["COLLECTOR_PORT"])
-    start([sys.executable, "testdata/kubernetes/mock_provider.py"], MOCK_PORT=ports["MOCK_PORT"])
+    start([sys.executable, "testdata/kubernetes/mock_provider.py"], FIXTURE_MOCK_PORT=ports["MOCK_PORT"])
     wait(ports["MOCK_PORT"])
     wait(ports["COLLECTOR_PORT"])
     check("direct")
