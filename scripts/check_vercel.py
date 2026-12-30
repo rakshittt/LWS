@@ -12,7 +12,9 @@ def check(output):
     if json.loads((function / ".vc-config.json").read_text())["runtime"] != "python3.13":
         raise SystemExit("Unexpected Vercel runtime")
     for path in ("lws/vercel.py", "lws/console/dashboard.py", "lws/console/static/index.html",
-                 "lws/console/site/home.html", "_vendor/fastapi", "_vendor/psycopg", "_vendor/python_multipart",
+                 "lws/console/site/home.html", "lws/console/sdk/python/lws.py",
+                 "lws/console/sdk/python/import_records.py", "lws/console/sdk/typescript/lws.ts.txt",
+                 "_vendor/fastapi", "_vendor/psycopg", "_vendor/python_multipart",
                  "_vendor/cryptography", "_vendor/redis"):
         if not (function / path).exists():
             raise SystemExit("Incomplete Vercel function: " + path)

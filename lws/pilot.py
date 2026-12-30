@@ -58,14 +58,24 @@ def provision(cursor, args):
     """, mapping).fetchone():
         raise ValueError("Billing scope conflict")
     if args.action == "feed":
-        feed = (args.feed, args.project, args.provider, args.scope, args.kind)
-        cursor.execute("INSERT INTO reporting_feeds VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", feed)
+        token_sha256 = digest("LWS_FEED_TOKEN")
+        feed = (args.feed, args.project, args.provider, args.scope, args.kind, token_sha256)
+        cursor.execute("""
+            INSERT INTO reporting_feeds (id,project_id,provider,scope_id,kind,token_sha256)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING
+        """, feed)
         if not cursor.execute("""
-            SELECT 1 FROM reporting_feeds WHERE (id,project_id,provider,scope_id,kind)=(%s,%s,%s,%s,%s)
-        """, feed).fetchone():
+            SELECT 1 FROM reporting_feeds
+            WHERE (id,project_id,provider,scope_id,kind)=(%s,%s,%s,%s,%s)
+              AND (token_sha256 IS NULL OR token_sha256=%s)
+        """, (*feed[:5], token_sha256)).fetchone():
             raise ValueError("Feed conflict")
+        cursor.execute("""
+            UPDATE reporting_feeds SET token_sha256=%s
+            WHERE id=%s AND token_sha256 IS NULL
+        """, (token_sha256, args.feed))
         return {"id": args.feed, "project_id": args.project, "provider": args.provider,
-                "scope_id": args.scope, "sha256": digest("LWS_FEED_TOKEN")}
+                "scope_id": args.scope, "sha256": token_sha256}
 
 
 def main():

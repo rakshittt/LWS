@@ -5,12 +5,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if [[ -f .env.saas ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source .env.saas
-  set +a
-fi
+for env_file in .env .env.local .env.saas; do
+  if [[ -f "$env_file" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$env_file"
+    set +a
+  fi
+done
 
 : "${LWS_CREDENTIALS_KEY:?Set LWS_CREDENTIALS_KEY (or copy .env.saas.example to .env.saas)}"
 : "${LWS_SESSION_SECRET:?Set LWS_SESSION_SECRET}"

@@ -15,7 +15,7 @@ python3 - "$stage" <<'PY'
 from pathlib import Path
 import shutil
 import sys
-for name in ("lws", "prices"):
+for name in ("lws", "prices", "sdks"):
     shutil.copytree(name, Path(sys.argv[1]) / name,
                     ignore=shutil.ignore_patterns("__pycache__", "test_*.py", ".env*", "*.pyc"))
 PY

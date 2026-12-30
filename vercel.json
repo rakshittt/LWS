@@ -8,9 +8,10 @@
       "config": {
         "includeFiles": [
           "lws/**",
-          "prices/**"
+          "prices/**",
+          "sdks/**"
         ],
-        "excludeFiles": "{.env*,.git/**,.github/**,.neon/**,.local/**,cmd/**,config/**,db/**,deploy/**,docs/**,internal/**,node_modules/**,scripts/**,sdks/**,testdata/**,tools/**,workers/**,lws/**/test_*.py}"
+        "excludeFiles": "{.env*,.git/**,.github/**,.neon/**,.local/**,cmd/**,config/**,db/**,deploy/**,docs/**,internal/**,node_modules/**,scripts/**,sdks/**/test_*.py,sdks/**/__pycache__/**,testdata/**,tools/**,workers/**,lws/**/test_*.py}"
       }
     }
   ],

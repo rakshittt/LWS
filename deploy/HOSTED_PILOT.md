@@ -33,6 +33,7 @@ CREATE ROLE lws_billing LOGIN;
 CREATE ROLE lws_writer LOGIN;
 CREATE ROLE lws_importer LOGIN;
 CREATE ROLE lws_finance LOGIN;
+CREATE ROLE lws_collector LOGIN;
 ```
 
 ```sh
@@ -67,16 +68,19 @@ Create a dedicated project without a Git auto-deployment connection. Use product
 
 | Variable | Value |
 | --- | --- |
-| `LWS_DASHBOARD_HOSTS` | Comma-separated exact production hostnames, no scheme, path or wildcard |
+| `LWS_DASHBOARD_HOSTS` | Additional exact hostnames separated by commas, such as `finance.example.com,pilot.example.com`. Omit the scheme, port, path and wildcards. |
 | `LWS_CONSOLE_BASE` | Canonical HTTPS origin for account emails |
 | `LWS_SESSION_SECRET` | Stable random secret of at least 32 characters |
 | `LWS_SAAS_DATABASE_URL` | `lws_auth` |
 | `LWS_DASHBOARD_DATABASE_URL` | `lws_report` |
 | `LWS_BILLING_DATABASE_URL` | `lws_billing` for CSV and feed administration |
+| `LWS_COLLECTOR_ORIGIN` | Public HTTPS origin of the collector, without a trailing slash. Omit until the collector is running |
 | `LWS_ISSUES_DATABASE_URL` | `lws_issue_writer` for issue management |
 | `LWS_FINANCE_DATABASE_URL` | `lws_finance` when the preview job is running |
 | `LWS_MAIL_DRIVER`, `LWS_MAIL_FROM`, `LWS_SMTP_URL` | `smtp`, verified sender and authenticated TLS SMTP URL for account recovery |
 | `LWS_REDIS_URL` | Separate TLS Redis for shared login throttling. Without it the fallback is per process |
+
+Keep [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) enabled. LWS trusts the exact deployment (`VERCEL_URL`), production (`VERCEL_PROJECT_PRODUCTION_URL`) and branch (`VERCEL_BRANCH_URL`) hosts Vercel supplies. If you see **Invalid host header**, check the hostname in the address bar against those three values. Add any missing aliases to `LWS_DASHBOARD_HOSTS` for the affected environment and [redeploy](https://vercel.com/docs/environment-variables/managing-environment-variables). Pilot mode ignores wildcard hosts and `LWS_ALLOW_ANY_HOST`. Test `/healthz` on the stable domain as well as the generated URL.
 
 Configure edge rate limits for authentication and restrict access while testing. Leave provider keys, setup access, migration DSNs, stream credentials and gateway keys off Vercel. The entrypoint forces pilot mode and secure cookies. The dashboard serves its own assets and APIs on the same origin. There is no separate frontend build or database migration during startup.
 
@@ -117,13 +121,25 @@ Create an isolated environment and empty services with the exact names below. Cr
 
 | Service | Runtime | Variables |
 | --- | --- | --- |
-| `lws-collector` | Always on, HTTPS ingress only | `GW_REDIS_URL`, `LWS_FEEDS_JSON`, `LWS_RAILWAY_INGEST_HOST` set to the exact lowercase public hostname without scheme or port |
+| `lws-collector` | Always on, HTTPS ingress only | `GW_REDIS_URL`, `LWS_RAILWAY_INGEST_HOST` set to the exact lowercase public hostname without scheme or port, and either `LWS_COLLECTOR_DATABASE_URL` for `lws_collector` or legacy `LWS_FEEDS_JSON` |
 | `lws-writer` | Always on, private | Same `GW_REDIS_URL`, `DATABASE_URL` for `lws_writer` |
 | `lws-openai` | Daily 03:15 UTC | `DATABASE_URL` for `lws_importer`, `LWS_BILLING_PROJECT_ID=project01`, `LWS_OPENAI_PROJECT_ID`, `OPENAI_ADMIN_KEY` |
 | `lws-anthropic` | Daily 03:45 UTC | `DATABASE_URL` for `lws_importer`, `LWS_BILLING_PROJECT_ID=project01`, `LWS_ANTHROPIC_WORKSPACE_ID`, `ANTHROPIC_ADMIN_KEY` |
 | `lws-preview` | Every 5 minutes | `LWS_FINANCE_DATABASE_URL` for `lws_finance` |
 
 Use TLS database connections. Let Railway supply `PORT` and leave `LWS_COLLECTOR_ADDR` unset. Use a dedicated HTTPS domain for the collector, limit request rates at the edge and leave all other services without public domains. No provider credential belongs on the collector or writer. Each import job verifies the configured mapping before pulling the last seven closed UTC days. Keep the jobs disabled when using exports alone.
+
+### If the collector exits immediately
+
+1. Open **Variables** on the service that emitted the error, in the deployed environment. Railway's built-in variables do not include the LWS feed or Redis connection. A local `.env` does not configure the service.
+2. In **Settings → Networking → Generate Domain**, assign an HTTPS domain to the collector. Set `LWS_RAILWAY_INGEST_HOST` to that exact hostname without `https://`, a port or a trailing slash. [Railway public networking](https://docs.railway.com/networking/public-networking)
+3. Set `LWS_COLLECTOR_DATABASE_URL` to the `lws_collector` connection so console-created feeds authenticate from Postgres. Keep `LWS_FEEDS_JSON` only for a legacy collector that cannot read the database. Set `GW_REDIS_URL` to the tested TLS TCP connection. Never put the SDK token or a provider key in the feed configuration.
+4. With those settings injected in a trusted shell, run `/app/bin/lws-collector --check-config` in the signed worker image, or `.local/bin/lws-collector --check-config` after a local build. For a local Railway simulation set `PORT=8080` for the check. The command validates inputs offline and exits. Keep the normal start command for deployment.
+5. Apply the staged variables and check `/readyz`. A 503 there means the collector started but Redis did not answer its authenticated ping. Check TLS, credentials and networking. Confirm the writer uses the same dedicated stream and database mapping before sending customer events.
+
+The collector ships with the release's default pricing YAML for Railway images missing the file. An invalid file or an explicit `GW_PRICE_BOOK` override that cannot be read still blocks startup.
+
+### Stage the signed release
 
 Use a trusted checkout of the approved tag. Download and extract its complete `lws-release` GitHub Actions artifact into `./release`. Install Cosign as in the release workflow. Authenticate to GHCR if needed and sign in to the target Railway account. Set `repo` to the GitHub owner/repository, `tag` to the approved release tag and `railway_project` to the Railway project ID.
 
@@ -152,7 +168,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
 
 1. Redeem a test invitation at `/signup`. Confirm reuse fails. Sign out and sign in at `/login`. Check that the assigned workspace is empty, other projects are denied and adding `?demo=1` cannot display sample data.
 2. In **Provider imports**, preview a test CSV using the exact schema at `/docs`. Confirm the scope, UTC range and totals. Select CSV as primary for the intended effective date if using exports. The API is the default. When both exist, investigate differences without adding the two totals together.
-3. For reporting, set `LWS_COLLECTOR_ORIGIN` and `LWS_FEED_TOKEN` on the application server. Use the signed Python or TypeScript SDK and the example at `/docs`. Verify one controlled provider call reaches the preview once with the expected opaque tags and usage. Schedule one accounting feed for a future UTC day. The collector accepts usage events only. Never point an inference client's base URL at it.
+3. For reporting, set `LWS_COLLECTOR_ORIGIN` on Vercel after the collector `/readyz` check passes. A workspace admin then creates a feed in `/console?view=sources` and copies the one-time token. Set `LWS_COLLECTOR_ORIGIN` and `LWS_FEED_TOKEN` on the application server. The token identifies the workspace and maps usage to that dashboard. Download the Python or TypeScript SDK from `/sdk/...`, or POST the HTTP examples at `/docs#languages`. Verify one controlled provider call reaches the preview once with the expected opaque tags and usage. Schedule one accounting feed for a future UTC day. The collector accepts usage events only. Never point an inference client's base URL at it.
 4. Check the writer and job logs for successful completion without payloads or secrets. Reconcile after a full active UTC day, at least 24 hours after close and with sufficient provider freshness. Review missing attempts and unpriced usage separately from dollar differences. Test a correction with two admins, export the result and reopen the original pinned comparison.
 5. Monitor queue depth, pending entries, SDK drops, stale imports, job failures, database limits and partition creation. A healthy endpoint alone does not establish accounting completeness. During an outage inference may succeed while metadata is lost. Treat lost reports as a coverage gap.
 

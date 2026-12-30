@@ -1,4 +1,5 @@
 """Exercise Vercel sessions and the Railway billing job against isolated PostgreSQL."""
+from http.client import HTTPConnection
 import json
 import os
 import secrets
@@ -57,11 +58,30 @@ def exercise(case):
         with case.assertRaisesRegex(ImportErrorCode, "billing_project_mismatch"):
             run_import(importer, OPENAI, KEY, DAYS, http=fixture.http, expected_project="team02")
         run_import(importer, OPENAI, KEY, DAYS, http=fixture.http, expected_project="team01")
-    with patch.dict(os.environ, {**environment, "LWS_SESSION_SECRET": secrets.token_hex(32),
-                                 "LWS_MAIL_DRIVER": "console", "VERCEL": "1"}, clear=True):
+    environment.update(
+        LWS_SESSION_SECRET=secrets.token_hex(32), LWS_MAIL_DRIVER="console", VERCEL="1",
+        VERCEL_URL="pilot-abc123-team.vercel.app", VERCEL_PROJECT_PRODUCTION_URL="pilot.vercel.app",
+        VERCEL_BRANCH_URL="pilot-git-main-team.vercel.app",
+        LWS_DASHBOARD_HOSTS="console.example.org, *.vercel.app, *", LWS_ALLOW_ANY_HOST="1",
+    )
+    with patch.dict(os.environ, environment, clear=True):
         from lws.vercel import app
         case.assertTrue(app)
         with console_server() as address:
+            for host, expected in (
+                ("pilot.vercel.app", 200), ("pilot-abc123-team.vercel.app", 200),
+                ("pilot-git-main-team.vercel.app", 200), ("console.example.org", 200),
+                ("unrelated.vercel.app", 400), ("pilot.vercel.app.example.org", 400),
+            ):
+                connection = HTTPConnection(*address, timeout=5)
+                try:
+                    connection.request("GET", "/", headers={"Host": host, "X-Forwarded-Host": "pilot.vercel.app"})
+                    response = connection.getresponse()
+                    case.assertEqual(response.status, expected, host)
+                    response.read()
+                finally:
+                    connection.close()
+            print("PASS Vercel production, branch, deployment and custom hosts, unrelated hosts rejected")
             subprocess.run(["node", "scripts/browser_hosted.mjs", str(address[1])], cwd=ROOT,
                            env=node_environment, check=True, timeout=60)
     case.assertEqual(case.db.execute("SELECT count(*) FROM provider_credentials").fetchone()[0], 0)

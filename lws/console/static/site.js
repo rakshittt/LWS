@@ -16,6 +16,16 @@ if (preview) {
   }));
 }
 
+const langSelect = document.getElementById("docs-lang");
+if (langSelect) {
+  const blocks = document.querySelectorAll("[data-lang]");
+  const showLanguage = () => {
+    blocks.forEach((block) => { block.hidden = block.dataset.lang !== langSelect.value; });
+  };
+  langSelect.addEventListener("change", showLanguage);
+  showLanguage();
+}
+
 if (navigator.clipboard) {
   document.querySelectorAll(".docs-content pre").forEach((block) => {
     const button = document.createElement("button");

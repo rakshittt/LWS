@@ -3,10 +3,12 @@ import os
 
 import uvicorn
 
+from .envload import load_local_env
 from .saas import pilot_mode, saas_database_url, saas_mode
 
 
 def main():
+    load_local_env()
     parser = argparse.ArgumentParser(description="Run the LWS admin console / control plane.")
     parser.add_argument("--host", default="", help="bind address (default 127.0.0.1, or 0.0.0.0 in SaaS mode)")
     parser.add_argument("--port", type=int, default=8090)

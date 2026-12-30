@@ -14,7 +14,11 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from lws.billing.worker import BillingScope
-from lws.db import connect
+from lws.db import ROOT, connect
+from .envload import load_local_env
+
+load_local_env()
+
 from .access import issue_write_enabled, request_subject, scoped_cursor
 from .auth_pages import router as auth_routes
 from .billing import router as billing_routes, settings as billing_settings
@@ -63,6 +67,45 @@ elif saas_mode() and not any(h not in {"127.0.0.1", "localhost"} for h in _hosts
     pass
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts or ["127.0.0.1", "localhost"], www_redirect=False)
 app.mount("/assets", StaticFiles(directory=ASSETS), name="assets")
+
+SDK_FILES = {
+    "python/lws.py": Path("python/lws.py"),
+    "python/import_records.py": Path("python/import_records.py"),
+    "typescript/lws.ts": Path("typescript/lws.ts"),
+}
+
+
+def resolve_sdk(path: str) -> Path | None:
+    relative = SDK_FILES.get(path)
+    if relative is None:
+        return None
+    here = Path(__file__).resolve()
+    for candidate in (
+        here.parent / "sdk" / relative,
+        here.parent / "sdk" / (str(relative) + ".txt"),
+        here.parents[2] / "sdks" / relative,
+        ROOT / "sdks" / relative,
+        Path.cwd() / "sdks" / relative,
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+@app.get("/sdk/{path:path}")
+def sdk_file(path: str):
+    target = resolve_sdk(path)
+    if target is None:
+        raise HTTPException(404, "Unknown SDK file")
+    body = target.read_text(encoding="utf-8")
+    if path == "python/import_records.py":
+        body = body.replace("from .lws import", "from lws import")
+    media = "text/plain; charset=utf-8" if path.endswith(".py") else "text/typescript; charset=utf-8"
+    return Response(body, media_type=media, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="{Path(path).name}"',
+        "X-Content-Type-Options": "nosniff",
+    })
 app.include_router(issue_routes)
 app.include_router(billing_routes)
 app.include_router(feed_routes)
@@ -80,27 +123,36 @@ def live():
 def ready():
     if pilot_mode():
         if len(os.getenv("LWS_SESSION_SECRET", "")) < 32:
+            print("readyz: LWS_SESSION_SECRET is missing or shorter than 32 characters", flush=True)
             return Response(status_code=503)
+        checks = (
+            (saas_database_url(), "SELECT email FROM pilot_invitations LIMIT 0", "auth database"),
+            (os.getenv("LWS_DASHBOARD_DATABASE_URL") or saas_database_url(),
+             "SELECT id FROM console_projects LIMIT 0", "dashboard database"),
+        )
         try:
-            for name, query in (("LWS_SAAS_DATABASE_URL", "SELECT email FROM pilot_invitations LIMIT 0"),
-                                ("LWS_DASHBOARD_DATABASE_URL", "SELECT id FROM console_projects LIMIT 0")):
-                if not os.getenv(name):
+            for dsn, query, label in checks:
+                if not dsn:
+                    print(f"readyz: {label} is not configured", flush=True)
                     return Response(status_code=503)
-                with connect(os.environ[name]) as db:
+                with connect(dsn) as db:
                     db.execute(query)
-        except PostgresError:
+        except PostgresError as exc:
+            print(f"readyz: database unavailable ({exc.__class__.__name__})", flush=True)
             return Response(status_code=503)
         return Response(status_code=204)
     dsn = saas_database_url() if saas_mode() else os.environ.get("LWS_DASHBOARD_DATABASE_URL")
     if not dsn:
         if saas_mode():
+            print("readyz: SaaS database is not configured", flush=True)
             return Response(status_code=503)
         return Response(status_code=204)
     try:
         with connect(dsn) as db, db.transaction():
             db.execute("SET LOCAL statement_timeout = '1s'")
             db.execute("SELECT 1")
-    except PostgresError:
+    except PostgresError as exc:
+        print(f"readyz: database unavailable ({exc.__class__.__name__})", flush=True)
         return Response(status_code=503)
     return Response(status_code=204)
 

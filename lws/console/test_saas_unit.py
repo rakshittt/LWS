@@ -33,6 +33,25 @@ class CookieSecureTests(unittest.TestCase):
             self.assertTrue(cookie_secure())
 
 
+class DatabaseUrlTests(unittest.TestCase):
+    def test_saas_mode_reads_database_url(self):
+        from lws.console.saas import saas_database_url
+
+        with mock.patch.dict(os.environ, {"LWS_MODE": "saas", "DATABASE_URL": "postgresql://example/lws"}, clear=False):
+            os.environ.pop("LWS_SAAS_DATABASE_URL", None)
+            self.assertEqual(saas_database_url(), "postgresql://example/lws")
+
+    def test_pilot_mode_falls_back_to_database_url(self):
+        from lws.console.saas import saas_database_url
+
+        with mock.patch.dict(
+            os.environ,
+            {"LWS_MODE": "pilot", "DATABASE_URL": "postgresql://example/lws", "LWS_SAAS_DATABASE_URL": ""},
+            clear=False,
+        ):
+            self.assertEqual(saas_database_url(), "postgresql://example/lws")
+
+
 class AuthEntryTests(unittest.TestCase):
     def test_landing_links_open_saas_forms(self):
         from starlette.requests import Request
@@ -65,6 +84,24 @@ class AuthEntryTests(unittest.TestCase):
                     self.assertEqual(page.status_code, 200)
                     self.assertIn(b'href="/docs#cloud"', page.body)
                     self.assertNotIn(b'<form method="post"', page.body)
+
+    def test_pilot_onboarding_redirects_guests_to_login_and_members_to_sources(self):
+        from starlette.requests import Request
+        from starlette.responses import Response
+        from lws.console.auth_pages import onboarding
+        from lws.console.session_auth import set_session
+
+        guest = Request({"type": "http", "headers": [], "query_string": b""})
+        with mock.patch.dict(os.environ, {"LWS_MODE": "pilot"}):
+            self.assertEqual(onboarding(guest).headers["location"], "/login")
+            cookies = Response()
+            set_session(cookies, {
+                "account_id": "acct-test", "email": "fixture@example.test", "subject": "account:acct-test",
+                "workspace_id": "ws-fixture", "project_id": "project-fixture",
+            })
+            cookie = "; ".join(value.split(";", 1)[0] for value in cookies.headers.getlist("set-cookie"))
+            signed_in = Request({"type": "http", "headers": [(b"cookie", cookie.encode())], "query_string": b""})
+            self.assertEqual(onboarding(signed_in).headers["location"], "/console?view=sources")
 
     def test_live_preview_requires_a_session_and_uses_its_project(self):
         from starlette.requests import Request

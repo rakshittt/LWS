@@ -316,6 +316,9 @@ input::placeholder { color: var(--quiet); }
   background: var(--rail); border: 1px solid var(--line); border-radius: var(--radius-sm);
   padding: 9px 11px; overflow: auto; margin-block: 8px; font: 12px/1.6 var(--mono);
 }
+.snippet { margin-block: 12px; }
+.snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.snippet-head strong { font-size: 13px; font-weight: 500; }
 .setup-content code, .monospace { font-family: var(--mono) }
 dialog {
   color: var(--text); padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md);

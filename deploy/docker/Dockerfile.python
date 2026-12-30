@@ -4,6 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY prices ./prices
 ENV CGO_ENABLED=0
 RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/lws-replay ./cmd/replay \
     && go build -mod=readonly -trimpath -buildvcs=false -o /out/lws-collector ./cmd/collector

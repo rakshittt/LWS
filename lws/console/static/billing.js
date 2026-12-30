@@ -30,10 +30,11 @@ function billingSetup() {
     <div class="setup-content"><p>Use your scheduled API sync or upload a normalized USD file. Check the <a href="/docs#billing">CSV format</a> first. No provider keys are required for files.</p>
     ${!cards ? "<p>Ask your administrator to connect a dedicated provider billing scope.</p>" : ""}</div></section>
     ${cards}
-    <section class="panel setup-panel">${panelHead("2. Connect calls · optional")}
-      <div class="setup-content"><p>Stop here for a provider-only report. Call records add customer and feature attribution.
+    ${connectApp(can_manage)}
+    <section class="panel setup-panel">${panelHead("3. Verify receipts, then activate")}
+      <div class="setup-content"><p>Stop here for a provider-only report. After the first preview receipts arrive, schedule a future UTC activation.
         <a href="?view=reconciliation" data-view="reconciliation">View reconciliation</a></p>
-        ${feedHealth(snapshot.feeds, can_manage)}</div>
+        ${feedHealth(snapshot.feeds || [], can_manage)}</div>
     </section>`;
 }
 

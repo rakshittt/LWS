@@ -373,9 +373,11 @@ def pilot_setup(account):
 def onboarding(request: Request, error: str = ""):
     if not saas_mode():
         return RedirectResponse("/", status_code=307)
+    if not current_account(request):
+        return RedirectResponse("/login", status_code=307)
     account = require_account(request)
     if pilot_mode():
-        return pilot_setup(account)
+        return RedirectResponse("/console?view=sources", status_code=307)
     project_id = account["project_id"]
     creds = list_provider_credentials(project_id)
     keys = list_gateway_keys(project_id)
@@ -543,9 +545,11 @@ def onboarding_gateway_key(request: Request, label: str = Form("default"), csrf_
 def settings_page(request: Request, error: str = "", notice: str = ""):
     if not saas_mode():
         return RedirectResponse("/", status_code=307)
+    if not current_account(request):
+        return RedirectResponse("/login", status_code=307)
     account = require_account(request)
     if pilot_mode():
-        return pilot_setup(account)
+        return RedirectResponse("/console?view=sources", status_code=307)
     project_id = account["project_id"]
     token = account.get("csrf") or csrf_token(request)
     creds = list_provider_credentials(project_id)

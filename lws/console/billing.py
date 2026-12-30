@@ -55,9 +55,12 @@ def settings(cursor, scope):
         FROM billing_source_selections s JOIN console_billing_scopes b USING (project_id, provider, scope_id)
         WHERE s.project_id=%s ORDER BY s.id DESC LIMIT 100
     """, (project,)).fetchall()
+    origin = os.environ.get("LWS_COLLECTOR_ORIGIN", "").strip().rstrip("/")
     return {"sources": sources, "selections": decisions,
             "pilot": pilot_mode(),
-            "can_manage": scope["role"] == "admin" and finance_mode() and bool(os.getenv("LWS_BILLING_DATABASE_URL"))}
+            "can_manage": scope["role"] == "admin" and finance_mode() and bool(os.getenv("LWS_BILLING_DATABASE_URL")),
+            "collector_origin": origin,
+            "reporting_enabled": bool(origin)}
 
 
 @router.get("/sources")

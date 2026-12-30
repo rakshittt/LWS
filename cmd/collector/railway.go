@@ -15,8 +15,11 @@ import (
 // the platform port. The collector still authenticates each feed itself.
 func railwayIngress(host, port string, next http.Handler, ping func(context.Context) error) (string, http.Handler, error) {
 	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 || !regexp.MustCompile("^[a-z0-9][a-z0-9.-]+[.][a-z]{2,}$").MatchString(host) {
-		return "", nil, errors.New("invalid Railway host or port")
+	if err != nil || n < 1 || n > 65535 {
+		return "", nil, errors.New("PORT must be a number between 1 and 65535")
+	}
+	if !regexp.MustCompile("^[a-z0-9][a-z0-9.-]+[.][a-z]{2,}$").MatchString(host) {
+		return "", nil, errors.New("LWS_RAILWAY_INGEST_HOST must be the lowercase public hostname without scheme, path or port")
 	}
 	edge := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

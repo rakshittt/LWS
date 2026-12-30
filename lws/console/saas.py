@@ -34,7 +34,11 @@ def saas_mode() -> bool:
 
 def saas_database_url() -> str:
     if pilot_mode():
-        return os.environ.get("LWS_SAAS_DATABASE_URL", "")
+        return (
+            os.environ.get("LWS_SAAS_DATABASE_URL")
+            or os.environ.get("DATABASE_URL")
+            or ""
+        )
     return (
         os.environ.get("LWS_SAAS_DATABASE_URL")
         or os.environ.get("DATABASE_URL")
@@ -43,11 +47,18 @@ def saas_database_url() -> str:
     )
 
 
+def saas_database_missing_message() -> str:
+    if pilot_mode():
+        return "SaaS database is not configured. Set LWS_SAAS_DATABASE_URL or DATABASE_URL."
+    return "SaaS database is not configured. Set DATABASE_URL or LWS_SAAS_DATABASE_URL."
+
+
 @contextmanager
 def saas_db(*, writable=True):
     dsn = saas_database_url()
     if not dsn:
-        raise HTTPException(503, "SaaS database is not configured")
+        print(saas_database_missing_message(), flush=True)
+        raise HTTPException(503, saas_database_missing_message())
     try:
         with connect(dsn) as db, db.transaction(), db.cursor(row_factory=dict_row) as cursor:
             if not writable:
@@ -55,6 +66,7 @@ def saas_db(*, writable=True):
             cursor.execute("SET LOCAL statement_timeout = '8s'")
             yield cursor
     except PostgresError as exc:
+        print(f"SaaS database is unavailable ({exc.__class__.__name__})", flush=True)
         raise HTTPException(503, "SaaS database is unavailable") from exc
 
 

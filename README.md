@@ -3,6 +3,11 @@
 For the **invite-only Vercel and Railway pilot**, follow the
 [hosted deployment guide](deploy/HOSTED_PILOT.md). Start with billing exports
 on Neon and add passive reporting while keeping existing provider calls in place.
+Integrators should open `/docs` on the hosted console: join the workspace, import
+the bill, create a feed token, and POST usage metadata from the application server.
+The feed token identifies the workspace and maps receipts to that dashboard.
+Python and TypeScript can download `/sdk/python/lws.py` or `/sdk/typescript/lws.ts`.
+Any other language can use the HTTP examples at `/docs#languages`.
 
 For the self-hosted financial accountability pilot, start with the
 [local billing and passive reporting guide](deploy/FINANCIAL_ACCOUNTABILITY.md).

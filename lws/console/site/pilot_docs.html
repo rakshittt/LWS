@@ -1,39 +1,232 @@
 <section class="container page-hero docs-hero">
   <p class="eyebrow">Hosted pilot</p>
-  <h1>Connect your bill.<br><span>Keep your provider.</span></h1>
-  <p class="lede">Choose one OpenAI project or Anthropic Messages workspace. Your app continues calling the provider directly.</p>
-  <div class="actions"><a class="button button-white" href="/console?view=sources">Open provider imports</a></div>
+  <h1>Connect your app.<br><span>Keep your provider.</span></h1>
+  <p class="lede">LWS is the finance layer for an existing OpenAI or Anthropic app. Your server keeps calling the provider. LWS records the bill and, when you are ready, the usage behind each call. Any language that can send HTTPS JSON can report usage.</p>
+  <div class="actions"><a class="button button-white" href="/console?view=sources">Open connection setup</a></div>
 </section>
 <div class="container docs-layout">
   <aside class="docs-nav"><nav aria-label="Pilot documentation">
-    <a href="#cloud">Access</a><a href="#billing">Billing</a><a href="#reporting">Call reporting</a>
-    <a href="#finance">Finance</a><a href="/security">Data handling</a>
+    <a href="#cloud">Join</a><a href="#billing">Billing</a><a href="#reporting">Connect your app</a>
+    <a href="#http">HTTP API</a><a href="#languages">Languages</a>
+    <a href="#python">Python SDK</a><a href="#typescript">TypeScript SDK</a><a href="#records">Records</a>
+    <a href="#tags">Tags</a><a href="#finance">Activate</a><a href="/security">Data handling</a>
   </nav></aside>
   <article class="docs-content">
-    <section id="cloud"><h2>Join your workspace</h2>
-      <p>Enter your email and one-time code on <a href="/signup">Sign up</a> within 48 hours. Your administrator assigns the project and your role. If you already joined, <a href="/login">sign in</a>.</p></section>
-    <section id="billing"><h2>Check the bill</h2>
+    <section id="cloud"><h2>1. Join your workspace</h2>
+      <p>Enter your email and one-time code on <a href="/signup">Sign up</a> within 48 hours. Your administrator assigns the project and your role. If you already joined, <a href="/login">sign in</a> and open <a href="/console?view=sources">connection setup</a>.</p></section>
+    <section id="billing"><h2>2. Import the bill</h2>
       <p>Admins can use scheduled API imports or select CSV file as the primary source from a specific UTC date. Check the preview before confirming. LWS keeps both sources and flags differences.</p>
       <p>Prepare a UTF-8 CSV under 64 KiB with this header. Include one row per closed UTC day for up to 31 consecutive days. Use USD and exclusive midnight end times.</p>
       <pre><code>provider,scope_id,start_utc,end_utc,currency,cost_basis,amount_usd,generated_at,data_refreshed_at</code></pre>
       <p>For <code>openai</code> use <code>project_cost</code> and leave the last field empty. For <code>anthropic</code> use <code>messages_post_discount_pre_credit</code>. Use UTC timestamps ending in Z. A missing refresh time can leave the bill provisional.</p></section>
-    <section id="reporting"><h2>Connect calls when ready</h2>
-      <p>Get a reporting URL, separate feed token and signed SDK from your operator. Keep the token on your server. Use a separate feed for each provider. Report only usage counts and opaque tags.</p>
-      <h3>Python · Responses</h3>
-      <pre><code>import os
-from sdks.python.lws import Reporter, RESPONSES
+    <section id="reporting"><h2>3. Connect your app</h2>
+      <p>Keep the provider client and API key in your application. LWS does not need an LWS API key for this path. Create a feed in <a href="/console?view=sources">connection setup</a>. LWS shows the collector origin and a feed token once. Store both on your server as <code>LWS_COLLECTOR_ORIGIN</code> and <code>LWS_FEED_TOKEN</code>. Use a separate feed for each provider scope.</p>
+      <p>The feed token is the credential that identifies this workspace. The collector hashes the token, finds the matching feed, and writes the usage to that project. Those receipts appear in the same workspace dashboard. Rotate the feed if the token is lost. A missing, unknown, or rotated token returns <code>401</code>.</p>
+      <p>After each provider call, send usage metadata only. Confirm the receipt in connection setup. If reporting is not enabled yet, connection setup says so. Billing imports still work.</p>
+      <p>Python and TypeScript can download a reporter from this deployment. Every other language can POST the same JSON body.</p>
+      <pre><code>curl -fsS "$LWS_CONSOLE_BASE/sdk/python/lws.py" -o lws.py
+curl -fsS "$LWS_CONSOLE_BASE/sdk/typescript/lws.ts" -o lws.ts</code></pre></section>
+    <section id="http"><h2>HTTP API</h2>
+      <p>Send a JSON array to <code>POST {LWS_COLLECTOR_ORIGIN}/v1/usage-events</code> with <code>Authorization: Bearer $LWS_FEED_TOKEN</code> and <code>Content-Type: application/json</code>. The body may contain at most 64 events and 256 KiB.</p>
+      <p>Each event needs <code>schema_version</code> 2, a 32-character hex <code>attempt_id</code>, <code>provider</code>, <code>endpoint</code>, <code>requested_model</code>, UTC <code>started_at</code> and <code>finished_at</code>, <code>stream</code>, and <code>status</code> of <code>ok</code>, <code>error</code>, or <code>cancelled</code>. Include provider usage counts when the call finished. Optional tags are <code>customer</code>, <code>feature</code>, <code>team</code>, <code>run_id</code>, and <code>env</code>.</p>
+      <pre><code>[{
+  "schema_version": 2,
+  "attempt_id": "0123456789abcdef0123456789abcdef",
+  "provider": "openai",
+  "endpoint": "/v1/responses",
+  "requested_model": "gpt-5.4-mini",
+  "served_model": "gpt-5.4-mini",
+  "started_at": "2026-12-30T05:00:00Z",
+  "finished_at": "2026-12-30T05:00:01Z",
+  "stream": false,
+  "status": "ok",
+  "tags": {"customer": "acct_42", "feature": "summary"},
+  "usage": {"input_tokens": 75, "output_tokens": 118, "total_tokens": 193}
+}]</code></pre>
+      <p>The collector answers in input order with <code>queued</code>, <code>rejected</code>, or <code>retry</code>. Retry only the same <code>attempt_id</code> after <code>retry</code>. Use <code>openai</code> with <code>/v1/chat/completions</code> or <code>/v1/responses</code>, and <code>anthropic</code> with <code>/v1/messages</code>. Chat Completions usage uses <code>prompt_tokens</code> and <code>completion_tokens</code>. Messages usage uses <code>input_tokens</code> and <code>output_tokens</code>.</p></section>
+    <section id="languages"><h2>Any language</h2>
+      <p>Copy one server-side example. Each snippet reads the collector origin and feed token from the environment, then posts one usage event after the provider call. Generate a new <code>attempt_id</code> and current UTC timestamps in production.</p>
+      <div class="lang-picker">
+        <label for="docs-lang">Language</label>
+        <select id="docs-lang">
+          <option value="curl">curl</option>
+          <option value="python">Python</option>
+          <option value="node">Node.js</option>
+          <option value="java">Java</option>
+          <option value="go">Go</option>
+          <option value="csharp">C#</option>
+          <option value="php">PHP</option>
+          <option value="ruby">Ruby</option>
+          <option value="kotlin">Kotlin</option>
+          <option value="swift">Swift</option>
+        </select>
+      </div>
+      <pre data-lang="curl"><code>ATTEMPT=$(openssl rand -hex 16)
+NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+curl -fsS "$LWS_COLLECTOR_ORIGIN/v1/usage-events" \
+  -H "Authorization: Bearer $LWS_FEED_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "[{\"schema_version\":2,\"attempt_id\":\"$ATTEMPT\",\"provider\":\"openai\",\"endpoint\":\"/v1/responses\",\"requested_model\":\"gpt-5.4-mini\",\"served_model\":\"gpt-5.4-mini\",\"started_at\":\"$NOW\",\"finished_at\":\"$NOW\",\"stream\":false,\"status\":\"ok\",\"tags\":{\"customer\":\"acct_42\",\"feature\":\"summary\"},\"usage\":{\"input_tokens\":75,\"output_tokens\":118,\"total_tokens\":193}}]"</code></pre>
+      <pre data-lang="python"><code>import json, os, uuid
+from datetime import datetime, timezone
+from urllib.request import Request, urlopen
+
+now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+body = json.dumps([{
+    "schema_version": 2, "attempt_id": uuid.uuid4().hex, "provider": "openai",
+    "endpoint": "/v1/responses", "requested_model": model, "served_model": result.model,
+    "started_at": started, "finished_at": now, "stream": False, "status": "ok",
+    "tags": {"customer": "acct_42", "feature": "summary"},
+    "usage": {"input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens,
+              "total_tokens": result.usage.total_tokens},
+}]).encode()
+request = Request(os.environ["LWS_COLLECTOR_ORIGIN"].rstrip("/") + "/v1/usage-events", data=body, method="POST",
+                  headers={"Authorization": "Bearer " + os.environ["LWS_FEED_TOKEN"], "Content-Type": "application/json"})
+print(urlopen(request, timeout=2).read().decode())</code></pre>
+      <pre data-lang="node"><code>const attempt = crypto.randomUUID().replaceAll("-", "");
+const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const response = await fetch(process.env.LWS_COLLECTOR_ORIGIN.replace(/\/$/, "") + "/v1/usage-events", {
+  method: "POST",
+  headers: {Authorization: "Bearer " + process.env.LWS_FEED_TOKEN, "Content-Type": "application/json"},
+  body: JSON.stringify([{
+    schema_version: 2, attempt_id: attempt, provider: "openai", endpoint: "/v1/responses",
+    requested_model: model, served_model: result.model, started_at: started, finished_at: now,
+    stream: false, status: "ok", tags: {customer: "acct_42", feature: "summary"},
+    usage: {input_tokens: result.usage.input_tokens, output_tokens: result.usage.output_tokens,
+            total_tokens: result.usage.total_tokens},
+  }]),
+});
+console.log(await response.json());</code></pre>
+      <pre data-lang="java"><code>String attempt = UUID.randomUUID().toString().replace("-", "");
+String now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
+String body = "[{\"schema_version\":2,\"attempt_id\":\"" + attempt + "\",\"provider\":\"openai\","
+    + "\"endpoint\":\"/v1/responses\",\"requested_model\":\"" + model + "\",\"served_model\":\"" + model + "\","
+    + "\"started_at\":\"" + started + "\",\"finished_at\":\"" + now + "\",\"stream\":false,\"status\":\"ok\","
+    + "\"tags\":{\"customer\":\"acct_42\",\"feature\":\"summary\"},"
+    + "\"usage\":{\"input_tokens\":75,\"output_tokens\":118,\"total_tokens\":193}}]";
+HttpRequest request = HttpRequest.newBuilder(URI.create(System.getenv("LWS_COLLECTOR_ORIGIN").replaceAll("/$", "") + "/v1/usage-events"))
+    .header("Authorization", "Bearer " + System.getenv("LWS_FEED_TOKEN"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString(body))
+    .build();
+System.out.println(HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body());</code></pre>
+      <pre data-lang="go"><code>attempt := strings.ReplaceAll(uuid.NewString(), "-", "")
+now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+payload, _ := json.Marshal([]map[string]any{{
+    "schema_version": 2, "attempt_id": attempt, "provider": "openai", "endpoint": "/v1/responses",
+    "requested_model": model, "served_model": model, "started_at": started, "finished_at": now,
+    "stream": false, "status": "ok", "tags": map[string]string{"customer": "acct_42", "feature": "summary"},
+    "usage": map[string]int{"input_tokens": 75, "output_tokens": 118, "total_tokens": 193},
+}})
+req, _ := http.NewRequest(http.MethodPost, strings.TrimRight(os.Getenv("LWS_COLLECTOR_ORIGIN"), "/")+"/v1/usage-events", bytes.NewReader(payload))
+req.Header.Set("Authorization", "Bearer "+os.Getenv("LWS_FEED_TOKEN"))
+req.Header.Set("Content-Type", "application/json")
+resp, err := http.DefaultClient.Do(req)</code></pre>
+      <pre data-lang="csharp"><code>var attempt = Guid.NewGuid().ToString("N");
+var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+var body = "[{\"schema_version\":2,\"attempt_id\":\"" + attempt + "\",\"provider\":\"openai\","
+    + "\"endpoint\":\"/v1/responses\",\"requested_model\":\"" + model + "\",\"served_model\":\"" + model + "\","
+    + "\"started_at\":\"" + started + "\",\"finished_at\":\"" + now + "\",\"stream\":false,\"status\":\"ok\","
+    + "\"tags\":{\"customer\":\"acct_42\",\"feature\":\"summary\"},"
+    + "\"usage\":{\"input_tokens\":75,\"output_tokens\":118,\"total_tokens\":193}}]";
+using var client = new HttpClient();
+using var request = new HttpRequestMessage(HttpMethod.Post, Environment.GetEnvironmentVariable("LWS_COLLECTOR_ORIGIN")!.TrimEnd('/') + "/v1/usage-events");
+request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Environment.GetEnvironmentVariable("LWS_FEED_TOKEN"));
+request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+Console.WriteLine(await (await client.SendAsync(request)).Content.ReadAsStringAsync());</code></pre>
+      <pre data-lang="php"><code>$attempt = bin2hex(random_bytes(16));
+$now = gmdate("Y-m-d\\TH:i:s\\Z");
+$body = json_encode([[
+  "schema_version" =&gt; 2, "attempt_id" =&gt; $attempt, "provider" =&gt; "openai",
+  "endpoint" =&gt; "/v1/responses", "requested_model" =&gt; $model, "served_model" =&gt; $model,
+  "started_at" =&gt; $started, "finished_at" =&gt; $now, "stream" =&gt; false, "status" =&gt; "ok",
+  "tags" =&gt; ["customer" =&gt; "acct_42", "feature" =&gt; "summary"],
+  "usage" =&gt; ["input_tokens" =&gt; 75, "output_tokens" =&gt; 118, "total_tokens" =&gt; 193],
+]]);
+$curl = curl_init(rtrim(getenv("LWS_COLLECTOR_ORIGIN"), "/") . "/v1/usage-events");
+curl_setopt_array($curl, [
+  CURLOPT_POST =&gt; true, CURLOPT_RETURNTRANSFER =&gt; true, CURLOPT_HTTPHEADER =&gt; [
+    "Authorization: Bearer " . getenv("LWS_FEED_TOKEN"), "Content-Type: application/json",
+  ], CURLOPT_POSTFIELDS =&gt; $body,
+]);
+echo curl_exec($curl);</code></pre>
+      <pre data-lang="ruby"><code>require "json"
+require "net/http"
+require "securerandom"
+require "time"
+
+attempt = SecureRandom.hex(16)
+now = Time.now.utc.iso8601
+uri = URI(ENV.fetch("LWS_COLLECTOR_ORIGIN").sub(%r{/$}, "") + "/v1/usage-events")
+request = Net::HTTP::Post.new(uri)
+request["Authorization"] = "Bearer #{ENV.fetch("LWS_FEED_TOKEN")}"
+request["Content-Type"] = "application/json"
+request.body = [{
+  schema_version: 2, attempt_id: attempt, provider: "openai", endpoint: "/v1/responses",
+  requested_model: model, served_model: model, started_at: started, finished_at: now,
+  stream: false, status: "ok", tags: {customer: "acct_42", feature: "summary"},
+  usage: {input_tokens: 75, output_tokens: 118, total_tokens: 193},
+}].to_json
+puts Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https") { |http| http.request(request).body }</code></pre>
+      <pre data-lang="kotlin"><code>val attempt = UUID.randomUUID().toString().replace("-", "")
+val now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+val body = """[{"schema_version":2,"attempt_id":"$attempt","provider":"openai","endpoint":"/v1/responses","requested_model":"$model","served_model":"$model","started_at":"$started","finished_at":"$now","stream":false,"status":"ok","tags":{"customer":"acct_42","feature":"summary"},"usage":{"input_tokens":75,"output_tokens":118,"total_tokens":193}}]"""
+val request = HttpRequest.newBuilder(URI.create(System.getenv("LWS_COLLECTOR_ORIGIN").trimEnd('/') + "/v1/usage-events"))
+    .header("Authorization", "Bearer " + System.getenv("LWS_FEED_TOKEN"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString(body))
+    .build()
+println(HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body())</code></pre>
+      <pre data-lang="swift"><code>let attempt = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+let now = ISO8601DateFormatter().string(from: Date())
+let body: [[String: Any]] = [[
+  "schema_version": 2, "attempt_id": attempt, "provider": "openai", "endpoint": "/v1/responses",
+  "requested_model": model, "served_model": model, "started_at": started, "finished_at": now,
+  "stream": false, "status": "ok", "tags": ["customer": "acct_42", "feature": "summary"],
+  "usage": ["input_tokens": 75, "output_tokens": 118, "total_tokens": 193],
+]]
+var request = URLRequest(url: URL(string: ProcessInfo.processInfo.environment["LWS_COLLECTOR_ORIGIN"]!.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/usage-events")!)
+request.httpMethod = "POST"
+request.setValue("Bearer " + ProcessInfo.processInfo.environment["LWS_FEED_TOKEN"]!, forHTTPHeaderField: "Authorization")
+request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+request.httpBody = try JSONSerialization.data(withJSONObject: body)
+let (data, _) = try await URLSession.shared.data(for: request)
+print(String(decoding: data, as: UTF8.self))</code></pre></section>
+    <section id="python"><h2>Python SDK</h2>
+      <p>Reuse one reporter per process. Observe the provider response after the call returns. Chat Completions, Responses and Messages are supported.</p>
+      <h3>Responses</h3>
+      <pre><code>from lws import Reporter, RESPONSES
 
 reporter = Reporter(os.environ["LWS_COLLECTOR_ORIGIN"], os.environ["LWS_FEED_TOKEN"])
-with reporter.attempt(RESPONSES, model, tags={"feature": "summary"}) as attempt:
+with reporter.attempt(RESPONSES, model, tags={"feature": "summary", "customer": "acct_42"}) as attempt:
     result = attempt.observe(client.responses.create(model=model, input=user_input))</code></pre>
-      <h3>TypeScript · Responses</h3>
-      <pre><code>import { Reporter, RESPONSES } from "./sdks/typescript/lws.ts";
+      <h3>Chat Completions</h3>
+      <pre><code>from lws import Reporter, CHAT
+
+with reporter.attempt(CHAT, model, tags={"feature": "support"}) as attempt:
+    result = attempt.observe(client.chat.completions.create(model=model, messages=messages))</code></pre>
+      <h3>Messages</h3>
+      <pre><code>from lws import Reporter, MESSAGES
+
+with reporter.attempt(MESSAGES, model, tags={"feature": "draft"}) as attempt:
+    result = attempt.observe(client.messages.create(model=model, max_tokens=256, messages=messages))</code></pre></section>
+    <section id="typescript"><h2>TypeScript SDK</h2>
+      <pre><code>import { Reporter, CHAT, RESPONSES, MESSAGES } from "./lws.ts";
 
 const reporter = new Reporter(process.env.LWS_COLLECTOR_ORIGIN!, process.env.LWS_FEED_TOKEN!);
-const attempt = reporter.attempt(RESPONSES, model, {tags: {feature: "summary"}});
-const result = await attempt.run(() =&gt; client.responses.create({model, input: userInput}));</code></pre>
-      <p>Reuse the reporter across requests and close it before shutdown. Check incoming records in preview, then schedule a future UTC activation. Only one feed counts at a time.</p></section>
-    <section id="finance"><h2>Reconcile a full UTC day</h2>
-      <p>Allow 24 hours after the day closes for a fresh provider report. Check unpriced attempts and missing jobs separately. Investigators can assign issues. Admins can preview historical rates and require a second admin to publish.</p></section>
+const responses = reporter.attempt(RESPONSES, model, {tags: {feature: "summary", customer: "acct_42"}});
+const chat = reporter.attempt(CHAT, model, {tags: {feature: "support"}});
+const messages = reporter.attempt(MESSAGES, model, {tags: {feature: "draft"}});
+const result = await responses.run(() =&gt; client.responses.create({model, input: userInput}));</code></pre>
+      <p>Call <code>reporter.close()</code> before shutdown so queued reports can finish.</p></section>
+    <section id="records"><h2>Records export</h2>
+      <p>If the app already writes usage records, download both Python files into one directory and pipe JSONL to the importer. Each line needs an attempt ID, endpoint, model, timestamps, stream flag, status and usage counts. Other languages can POST the same records to the HTTP API.</p>
+      <pre><code>curl -fsS "$LWS_CONSOLE_BASE/sdk/python/lws.py" -o lws.py
+curl -fsS "$LWS_CONSOLE_BASE/sdk/python/import_records.py" -o import_records.py
+python3 import_records.py &lt; usage.jsonl</code></pre></section>
+    <section id="tags"><h2>Tags</h2>
+      <p>The feed token identifies the LWS workspace and provider scope. It does not identify the end customer or feature inside your app. Send opaque IDs only: <code>customer</code>, <code>feature</code>, <code>team</code>, <code>run_id</code> and <code>env</code>. Do not send prompts, responses, API keys, emails or other personal data. Empty tags are stored as unattributed.</p></section>
+    <section id="finance"><h2>4. Verify, then activate</h2>
+      <p>New feeds start in preview. Confirm receipts, tags and prices in connection setup. Those receipts appear in this workspace dashboard because the feed token maps to this project. Then schedule a future UTC activation. Only one feed counts for a scope at a time. Allow 24 hours after a UTC day closes before treating the provider bill as final.</p></section>
   </article>
 </div>

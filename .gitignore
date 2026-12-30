@@ -9,3 +9,5 @@ bin/
 .neon
 node_modules/
 .vercel/
+.vercel
+.env*

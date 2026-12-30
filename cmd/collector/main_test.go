@@ -59,7 +59,7 @@ func TestRejectBeforeQueueAndReportBackpressure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stream []string
-	c := collector{feeds, book, func(_ context.Context, b []byte) error {
+	c := collector{feeds: feeds, book: book, put: func(_ context.Context, b []byte) error {
 		stream = append(stream, string(b))
 		return errors.New("unavailable")
 	}}
